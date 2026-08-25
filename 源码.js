@@ -725,6 +725,7 @@ function addSecurityHeaders(response, nonce) {
       "default-src 'self'",
       `script-src 'self' 'nonce-${nonce}' ${cdnHosts}`,
       `style-src 'self' 'nonce-${nonce}' ${cdnHosts}`,
+      "style-src-attr 'unsafe-inline'",
       "img-src 'self' data: https:",
       `connect-src 'self' ${cdnHosts}`,
       "frame-src 'none'",
@@ -818,7 +819,7 @@ function noStoreHeaders(extra = {}) {
 }
 
 // JWT 签名密钥派生：从 JWT_SECRET 用 HKDF 派生独立的 hmacKey（仅用于 token 签名）
-// 注意：密码校验盐不使用派生值，保持与历史版本一致（见 requireAuthConfig）
+// 注意：密码校验盐与 token 派生分离，使用 CONFIG.passwordSaltPrefix + JWT_SECRET（v1.0.1 起变更，见 requireAuthConfig）
 // 通过 module-level cache 避免每个请求重复派生（同一 isolate 内复用）
 let _keysCache = null, _keysMasterHash = null;
 async function deriveKeys(env) {
@@ -876,6 +877,7 @@ async function verifyToken(tok, sec) {
 async function requireAuthConfig(env) {
   // v1.0.1: 密码盐与 JWT_SECRET 分离，使用 CONFIG.passwordSaltPrefix + JWT_SECRET 作为 PBKDF2 盐
   // 新部署用户：ADMIN_PASSWORD_HASH = PBKDF2(密码，CONFIG.passwordSaltPrefix + JWT_SECRET, 100000, SHA-256)
+  // 升级提示：v1.0.0 存量 hash（盐=裸 JWT_SECRET）已失效，老用户须用新盐重新生成 ADMIN_PASSWORD_HASH
   const jwtSecret = (env.JWT_SECRET || "").trim();
   if (jwtSecret.length < 8) throw new Error("JWT_SECRET not configured");
   const salt = CONFIG.passwordSaltPrefix + jwtSecret;
@@ -883,7 +885,6 @@ async function requireAuthConfig(env) {
   const expectedHash = (env.ADMIN_PASSWORD_HASH || "").trim();
   if (!/^[a-f0-9]{64}$/i.test(expectedHash)) throw new Error("ADMIN_PASSWORD_HASH invalid");
   return { salt, hmacKey, expectedHash };
-}
 }
 
 function normalizeIndex(idx) {
