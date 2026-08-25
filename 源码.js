@@ -1,4 +1,4 @@
-// HBB BLOG v1.0.0
+// HBB BLOG v1.0.1
 const CONFIG = {
   siteName: "HBB BLOG",
   siteSubtitle: "Powered by Cloudflare Workers",
@@ -20,6 +20,8 @@ const CONFIG = {
   views: { sampleRate: 0.1 },
   // 登录安全：连续失败 maxFails 次后锁定 lockTTL 秒
   loginGuard: { maxFails: 5, lockTTL: 600 },
+  // 密码哈希专用盐前缀（与 JWT_SECRET 分离）
+  passwordSaltPrefix: "hbb-pwd-salt-v2:",
 
   theme: {
     bgPage: "#fafafa", bgCard: "#ffffff", bgElevated: "#f4f4f5", subtleBg: "#fafafa",
@@ -722,7 +724,7 @@ function addSecurityHeaders(response, nonce) {
     const csp = [
       "default-src 'self'",
       `script-src 'self' 'nonce-${nonce}' ${cdnHosts}`,
-      `style-src 'self' 'unsafe-inline' ${cdnHosts}`,
+      `style-src 'self' 'nonce-${nonce}' ${cdnHosts}`,
       "img-src 'self' data: https:",
       `connect-src 'self' ${cdnHosts}`,
       "frame-src 'none'",
@@ -872,15 +874,16 @@ async function verifyToken(tok, sec) {
 }
 
 async function requireAuthConfig(env) {
-  // 密码盐保持历史方案：直接使用 JWT_SECRET 作为 PBKDF2 盐。
-  // 线上 ADMIN_PASSWORD_HASH 均按 PBKDF2(密码, JWT_SECRET, 100000, SHA-256) 生成，
-  // 改用任何派生盐都会导致存量 hash 全部失效（无法登录）。
-  const salt = (env.JWT_SECRET || "").trim();
-  if (salt.length < 8) throw new Error("JWT_SECRET not configured");
+  // v1.0.1: 密码盐与 JWT_SECRET 分离，使用 CONFIG.passwordSaltPrefix + JWT_SECRET 作为 PBKDF2 盐
+  // 新部署用户：ADMIN_PASSWORD_HASH = PBKDF2(密码，CONFIG.passwordSaltPrefix + JWT_SECRET, 100000, SHA-256)
+  const jwtSecret = (env.JWT_SECRET || "").trim();
+  if (jwtSecret.length < 8) throw new Error("JWT_SECRET not configured");
+  const salt = CONFIG.passwordSaltPrefix + jwtSecret;
   const { hmacKey } = await deriveKeys(env);
   const expectedHash = (env.ADMIN_PASSWORD_HASH || "").trim();
   if (!/^[a-f0-9]{64}$/i.test(expectedHash)) throw new Error("ADMIN_PASSWORD_HASH invalid");
   return { salt, hmacKey, expectedHash };
+}
 }
 
 function normalizeIndex(idx) {
@@ -1137,7 +1140,7 @@ async function handleArchive(env, nonce) {
   <meta name="description" content="全部文章归档">
   ${preconnectTags()}
   <script nonce="${nonce}">${themeInitScript()}</script>
-  <style>${baseCSS()}</style>
+  <style nonce="${nonce}">${baseCSS()}</style>
 </head>
 <body>
   ${renderNav()}
@@ -1185,7 +1188,7 @@ async function handleTagsPage(env, nonce) {
   <title>标签云 - ${escapeHtml(CONFIG.siteName)}</title>
   ${preconnectTags()}
   <script nonce="${nonce}">${themeInitScript()}</script>
-  <style>${baseCSS()}</style>
+  <style nonce="${nonce}">${baseCSS()}</style>
 </head>
 <body>
   ${renderNav()}
@@ -1744,7 +1747,7 @@ ${darkModeScript()}
   <meta name="description" content="${escapeHtml(CONFIG.authorBio)}">
   ${preconnectTags()}
   <script nonce="${nonce}">${themeInitScript()}</script>
-  <style>${baseCSS()}</style>
+  <style nonce="${nonce}">${baseCSS()}</style>
 </head>
 <body>
   ${renderNav()}
@@ -2065,7 +2068,7 @@ async function handlePostDetail(slug, env, ctx, nonce, url) {
   ${preconnectTags()}
   <script nonce="${nonce}">${themeInitScript()}</script>
   <script nonce="${nonce}">${markdownLoaderJS()}</script>
-  <style>${baseCSS()}@media(max-width:960px){.toc-wrap{display:none}}</style>
+  <style nonce="${nonce}">${baseCSS()}@media(max-width:960px){.toc-wrap{display:none}}</style>
 </head>
 <body>
   <div class="reading-progress" id="rp"></div>
@@ -2150,7 +2153,7 @@ document.getElementById("lf").addEventListener("submit",async function(e){
   <title>登录 - ${escapeHtml(CONFIG.siteName)}</title>
   ${preconnectTags()}
   <script nonce="${nonce}">${themeInitScript()}</script>
-  <style>
+  <style nonce="${nonce}">
     ${cssVars()}
     ${cssDarkVars()}
     ${gridBackgroundCSS()}
@@ -2701,7 +2704,7 @@ up();
   ${preconnectTags()}
   <script nonce="${nonce}">${themeInitScript()}</script>
   <script nonce="${nonce}">${markdownLoaderJS()}</script>
-  <style>${adminCSS()}</style>
+  <style nonce="${nonce}">${adminCSS()}</style>
 </head>
 <body class="mode-split">
   <aside class="side">
