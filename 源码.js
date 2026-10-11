@@ -21,14 +21,42 @@ const CONFIG = {
   // 登录安全：连续失败 maxFails 次后锁定 lockTTL 秒
   loginGuard: { maxFails: 5, lockTTL: 600 },
 
+  // 全文检索：单一索引键 search:index，保存/删除时失效，下次搜索惰性重建
+  search: {
+    indexTextBytes: 3000,     // 每篇正文参与索引的纯文本字节上限（约 1000 汉字）
+    minKeywordLength: 2,      // 触发服务端全文检索的最小关键词长度
+    maxResults: 20,
+    snippetRadius: 40,        // 命中片段前后各取多少字符
+    debounceMs: 300,
+    inlineSummaryChars: 100,  // 首页内联检索数据的摘要截断长度
+    inlineMaxPosts: 300,      // 内联上限，超过则完全依赖服务端检索
+    rateLimitPerIP: 30,       // 每 IP 每窗口检索次数（防止刷爆 KV 读额度）
+    rateLimitTTL: 60,
+    // 相关度权重：命中位置越重要分越高
+    weightTitle: 3, weightTag: 2, weightCategory: 2, weightSummary: 1, weightBody: 1
+  },
+
+  // 各处长度/数量上限集中配置，避免魔法数字散落在 handler 里
+  limits: {
+    markdownMaxChars: 1000000,
+    titleMaxBytes: 120,
+    categoryMaxBytes: 60,
+    tagMaxBytes: 40,
+    tagsMaxCount: 5,
+    summaryMaxBytes: 200,
+    summaryAutoChars: 90,     // 摘要留空时自动从正文开头截取的字符数
+    loginPayloadMaxBytes: 10000,
+    commentPayloadMaxBytes: 20000
+  },
+
   theme: {
     bgPage: "#fafafa", bgCard: "#ffffff", bgElevated: "#f4f4f5", subtleBg: "#fafafa",
     textPrimary: "#09090b", textSecondary: "#52525b", textMuted: "#a1a1aa",
     border: "#e4e4e7", borderHover: "rgba(8,145,178,0.45)",
     shadow: "0 12px 32px rgba(9,9,11,0.06)", radius: "14px",
     contentWidth: "780px", sidebarWidth: "290px",
-    accent: "#0891b2", accentHover: "#0e7490", accentSoft: "#0e7490",
-    accentWhite: "#ffffff", accentContrast: "#ffffff",
+    accent: "#0891b2", accentSoft: "#0e7490",
+    accentContrast: "#ffffff",
     gradient: "linear-gradient(135deg,#0891b2 0%,#06b6d4 48%,#18181b 100%)",
     gridLine: "rgba(9,9,11,0.05)", bgGlow1: "rgba(8,145,178,0.07)", bgGlow2: "rgba(9,9,11,0.03)",
     navBg: "rgba(250,250,250,0.78)", toastBg: "rgba(255,255,255,0.88)",
@@ -42,8 +70,8 @@ const CONFIG = {
     textMuted: "#6b7280", border: "rgba(255,255,255,0.08)", borderHover: "rgba(103,232,249,0.35)",
     shadow: "0 20px 60px rgba(0,0,0,0.45)", radius: "14px",
     contentWidth: "780px", sidebarWidth: "290px",
-    accent: "#22d3ee", accentHover: "#67e8f9", accentSoft: "#a5f3fc",
-    accentWhite: "#f8fafc", accentContrast: "#071016",
+    accent: "#22d3ee", accentSoft: "#a5f3fc",
+    accentContrast: "#071016",
     gradient: "linear-gradient(135deg,#22d3ee 0%,#67e8f9 45%,#f8fafc 100%)",
     gridLine: "rgba(255,255,255,0.028)", bgGlow1: "rgba(34,211,238,0.08)", bgGlow2: "rgba(248,250,252,0.05)",
     navBg: "rgba(8,8,10,0.72)", toastBg: "rgba(10,12,16,0.82)",
@@ -79,8 +107,7 @@ function themeVars(t) {
   --subtle-bg:${t.subtleBg};--text-primary:${t.textPrimary};--text-secondary:${t.textSecondary};
   --text-muted:${t.textMuted};--border:${t.border};--border-hover:${t.borderHover};
   --shadow:${t.shadow};--radius:${t.radius};--content-width:${t.contentWidth};
-  --sidebar-width:${t.sidebarWidth};--accent:${t.accent};--accent-hover:${t.accentHover};
-  --accent-soft:${t.accentSoft};--accent-white:${t.accentWhite};--accent-contrast:${t.accentContrast};
+  --sidebar-width:${t.sidebarWidth};--accent:${t.accent};--accent-soft:${t.accentSoft};--accent-contrast:${t.accentContrast};
   --accent-gradient:${t.gradient};--grid-line:${t.gridLine};--bg-glow1:${t.bgGlow1};
   --bg-glow2:${t.bgGlow2};--nav-bg:${t.navBg};--toast-bg:${t.toastBg};--glow:${t.glow};
   --code-bg:${t.codeBg};--code-border:${t.codeBorder};
@@ -108,6 +135,7 @@ body::before{
     linear-gradient(var(--grid-line) 1px, transparent 1px),
     linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
   background-size:auto,auto,24px 24px,24px 24px;
+  -webkit-mask-image:radial-gradient(ellipse 120% 90% at 50% 0%, black 55%, transparent 100%);
   mask-image:radial-gradient(ellipse 120% 90% at 50% 0%, black 55%, transparent 100%);
 }
 body::after{
@@ -124,7 +152,7 @@ function toastCSS() {
   position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);
   padding:12px 20px;border-radius:12px;font-size:.88rem;font-weight:600;z-index:9999;
   background:var(--toast-bg);color:var(--text-primary);border:1px solid var(--border);
-  box-shadow:var(--shadow);backdrop-filter:blur(18px);opacity:0;
+  box-shadow:var(--shadow);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);opacity:0;
   transition:all .35s cubic-bezier(.4,0,.2,1);pointer-events:none;
 }
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -258,12 +286,12 @@ function postBodyCSS() {
 .post-body blockquote{margin:1.6rem 0;padding:14px 18px;border:1px solid var(--border);border-left:3px solid var(--accent);background:var(--bg-elevated);border-radius:12px;color:var(--text-secondary);}
 .post-body code{font-family:"JetBrains Mono","Fira Code",ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:.86em;}
 .post-body p code,.post-body li code,.post-body td code{background:var(--bg-elevated);border:1px solid var(--border);padding:2px 6px;border-radius:6px;color:var(--text-primary);}
-.post-body pre{position:relative;border-radius:14px;padding:18px 16px;margin:1.6rem 0;overflow-x:auto;background:var(--code-bg)!important;border:1px solid var(--code-border)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,0.03);}
+.post-body pre{position:relative;border-radius:14px;padding:34px 16px 18px;margin:1.6rem 0;overflow-x:auto;background:var(--code-bg)!important;border:1px solid var(--code-border)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,0.03);}
 .post-body pre code{background:none!important;border:none!important;padding:0!important;font-size:.86rem;line-height:1.7;color:#e5e7eb;}
-.code-lang{position:absolute;top:10px;left:12px;z-index:2;font-size:.62rem;font-weight:800;letter-spacing:.08em;color:#cbd5e1;background:linear-gradient(135deg, rgba(34,211,238,0.16), rgba(248,250,252,0.12));border:1px solid rgba(255,255,255,0.1);padding:3px 7px;border-radius:999px;backdrop-filter:blur(10px);text-transform:uppercase;opacity:0;transform:translateY(-2px);pointer-events:none;transition:opacity .18s ease, transform .18s ease;}
-.post-body pre:hover .code-lang,#pv pre:hover .code-lang,.post-body pre:focus-within .code-lang,#pv pre:focus-within .code-lang{opacity:1;transform:translateY(0);}
-.copy-code-btn{position:absolute;top:8px;right:8px;z-index:2;padding:5px 10px;font-size:.7rem;font-weight:700;color:#e5e7eb;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);border-radius:8px;cursor:pointer;opacity:0;backdrop-filter:blur(14px);transition:all .2s ease;}
-.post-body pre:hover .copy-code-btn,#pv pre:hover .copy-code-btn{opacity:1}
+.code-lang{position:absolute;top:10px;left:12px;z-index:2;font-size:.62rem;font-weight:800;letter-spacing:.08em;color:#cbd5e1;background:linear-gradient(135deg, rgba(34,211,238,0.16), rgba(248,250,252,0.12));border:1px solid rgba(255,255,255,0.1);padding:3px 7px;border-radius:999px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);text-transform:uppercase;opacity:0;transform:translateY(-2px);pointer-events:none;transition:opacity .18s ease, transform .18s ease;}
+.post-body pre:hover .code-lang,.post-body pre:focus-within .code-lang{opacity:1;transform:translateY(0);}
+.copy-code-btn{position:absolute;top:8px;right:8px;z-index:2;padding:5px 10px;font-size:.7rem;font-weight:700;color:#e5e7eb;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.12);border-radius:8px;cursor:pointer;opacity:0;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);transition:all .2s ease;}
+.post-body pre:hover .copy-code-btn{opacity:1}
 .copy-code-btn:hover{background:rgba(255,255,255,0.14);border-color:rgba(103,232,249,0.35);box-shadow:0 0 0 1px rgba(103,232,249,0.18),0 0 24px rgba(34,211,238,0.16);}
 .post-body img{max-width:100%;height:auto;border-radius:14px;border:1px solid var(--border);margin:1.6rem auto;display:block;box-shadow:var(--shadow);}
 .post-body table{width:100%;border-collapse:collapse;margin:1.6rem 0;overflow:hidden;border-radius:12px;border:1px solid var(--border);display:block;overflow-x:auto;}
@@ -274,13 +302,21 @@ function postBodyCSS() {
   .post-body{font-size:.95rem;line-height:1.75}
   .post-body h1{font-size:1.5rem}
   .post-body h2{font-size:1.24rem}
-  .post-body pre{padding:14px 12px;font-size:.9em}
+  .post-body pre{padding:30px 12px 14px;font-size:.9em}
 }
 `;
 }
 
+// 公共样式段：主题变量 + 暗色覆盖 + 背景层 + 正文排版 + toast，前台/后台共用
+function commonCSS() {
+  return cssVars() + cssDarkVars() + gridBackgroundCSS() + postBodyCSS() + toastCSS();
+}
+
+// CSS 只依赖静态 CONFIG，与请求无关；缓存后避免每个请求重复拼接约 30KB 模板字符串
+let _baseCSSCache = null;
 function baseCSS() {
-  return cssVars() + cssDarkVars() + gridBackgroundCSS() + postBodyCSS() + toastCSS() + `
+  if (_baseCSSCache) return _baseCSSCache;
+  _baseCSSCache = commonCSS() + `
 *{margin:0;padding:0;box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Helvetica Neue",sans-serif;background:var(--bg-page);color:var(--text-primary);line-height:1.8;font-size:16px;display:flex;flex-direction:column;min-height:100vh;transition:background-color .25s ease,color .25s ease;}
@@ -289,9 +325,9 @@ a:hover{color:var(--accent)}
 img{max-width:100%;border-radius:10px}
 ::selection{background:rgba(34,211,238,0.25)}
 body,.nav,.side-card,.post-card,.post-nav-item,.comment-form,.comment-item,.footer,.toast,input,textarea,button,.page-btn,.side-tag,.post-tag{transition:background-color .25s ease,color .25s ease,border-color .25s ease,box-shadow .25s ease;}
-.nav{position:sticky;top:0;z-index:100;background:var(--nav-bg);backdrop-filter:blur(18px) saturate(160%);border-bottom:1px solid var(--border);}
+.nav{position:sticky;top:0;z-index:100;background:var(--nav-bg);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);border-bottom:1px solid var(--border);}
 .nav-inner{max-width:1150px;margin:0 auto;padding:0 24px;height:64px;display:flex;align-items:center;justify-content:space-between;}
-.nav-logo{font-size:1.2rem;font-weight:900;letter-spacing:-.04em;background:var(--accent-gradient);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.nav-logo{font-size:1.2rem;font-weight:900;letter-spacing:-.04em;white-space:nowrap;background:var(--accent-gradient);-webkit-background-clip:text;background-clip:text;color:transparent;}
 .nav-links{display:flex;gap:18px;align-items:center}
 .nav-links a{color:var(--text-secondary);font-size:.9rem;font-weight:600;padding:7px 10px;border-radius:8px;}
 .nav-links a:hover{color:var(--text-primary);background:var(--bg-elevated)}
@@ -313,16 +349,24 @@ body,.nav,.side-card,.post-card,.post-nav-item,.comment-form,.comment-item,.foot
   .side-card{padding:18px}
   .footer{padding:28px 14px}
 }
+/* 超窄屏（≤380px）：压缩导航间距，避免 logo 与链接换行错位 */
+@media(max-width:380px){
+  .nav-inner{padding:0 10px}
+  .nav-logo{font-size:1.05rem}
+  .nav-links{gap:3px}
+  .nav-links a{padding:5px 5px;font-size:.78rem}
+  .nav-toggle{padding:5px 7px;font-size:.8rem}
+}
 /* 阅读模式：隐藏侧栏/TOC/背景动效，正文居中加宽 */
 body.reading-mode .sidebar,body.reading-mode .toc-wrap,body.reading-mode .back-top,body.reading-mode .reading-progress{display:none!important}
 body.reading-mode::before{display:none}
 body.reading-mode .layout{justify-content:center}
 body.reading-mode .content{max-width:820px;margin:0 auto}
-.read-toggle{position:fixed;bottom:30px;right:88px;z-index:90;height:46px;padding:0 16px;border-radius:14px;background:var(--bg-elevated);border:1px solid var(--border);color:var(--text-secondary);font-size:.82rem;font-weight:800;cursor:pointer;opacity:.9;backdrop-filter:blur(16px);transition:all .25s ease;}
+.read-toggle{position:fixed;bottom:30px;right:88px;z-index:90;height:46px;padding:0 16px;border-radius:14px;background:var(--bg-elevated);border:1px solid var(--border);color:var(--text-secondary);font-size:.82rem;font-weight:800;cursor:pointer;opacity:.9;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);transition:all .25s ease;}
 .read-toggle:hover{border-color:var(--border-hover);color:var(--accent);box-shadow:var(--glow)}
 body.reading-mode .read-toggle{background:var(--accent-gradient);color:var(--accent-contrast);border-color:transparent}
 @media(max-width:640px){.read-toggle{right:76px;height:40px;bottom:24px;padding:0 12px}}
-.side-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px;margin-bottom:20px;backdrop-filter:blur(14px);}
+.side-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px;margin-bottom:20px;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);}
 .side-avatar{width:82px;height:82px;border-radius:24px;margin:0 auto 14px;display:flex;align-items:center;justify-content:center;font-size:2.4rem;background:var(--bg-elevated);border:1px solid var(--border);overflow:hidden;}
 .side-avatar img{width:100%;height:100%;object-fit:cover}
 .side-name{text-align:center;font-weight:850;font-size:1.12rem;margin-bottom:6px}
@@ -345,8 +389,7 @@ body.reading-mode .read-toggle{background:var(--accent-gradient);color:var(--acc
 .search-box input:focus{outline:none;border-color:var(--border-hover);box-shadow:var(--glow);}
 .search-box::before{content:"⌕";position:absolute;left:15px;top:50%;transform:translateY(-50%);font-size:1rem;color:var(--text-muted);}
 .search-info{font-size:.82rem;color:var(--text-muted);margin:-10px 0 16px}
-.post-card{background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);margin-bottom:22px;overflow:hidden;backdrop-filter:blur(16px);transition:transform .28s cubic-bezier(.4,0,.2,1),border-color .28s ease,box-shadow .28s ease,opacity .28s ease,background-color .25s ease;opacity:1;transform:none;}
-.post-card.visible{opacity:1;transform:translateY(0)}
+.post-card{background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);margin-bottom:22px;overflow:hidden;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);transition:transform .28s cubic-bezier(.4,0,.2,1),border-color .28s ease,box-shadow .28s ease,opacity .28s ease,background-color .25s ease;opacity:1;transform:none;}
 .post-card:hover{transform:translateY(-4px);border-color:var(--border-hover);box-shadow:var(--glow),var(--shadow);}
 .post-card-cover{width:100%;height:220px;object-fit:cover;display:block;border-bottom:1px solid var(--border);transition:transform .5s ease;}
 .post-card:hover .post-card-cover{transform:scale(1.03)}
@@ -380,13 +423,13 @@ body.reading-mode .read-toggle{background:var(--accent-gradient);color:var(--acc
 .toc-list a:hover,.toc-list a.active{color:var(--accent);border-left-color:var(--accent)}
 .toc-list .toc-h3{padding-left:24px}
 .reading-progress{position:fixed;top:0;left:0;height:2px;width:100%;z-index:9999;background:var(--accent-gradient);transform:scaleX(0);transform-origin:left;}
-.back-top{position:fixed;bottom:30px;right:30px;width:46px;height:46px;border-radius:14px;background:var(--bg-elevated);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--text-secondary);font-size:1.1rem;opacity:0;transform:translateY(14px);transition:all .3s ease;z-index:90;backdrop-filter:blur(16px);}
+.back-top{position:fixed;bottom:30px;right:30px;width:46px;height:46px;border-radius:14px;background:var(--bg-elevated);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--text-secondary);font-size:1.1rem;opacity:0;transform:translateY(14px);transition:all .3s ease;z-index:90;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);}
 .back-top.show{opacity:1;transform:translateY(0)}
 .back-top:hover{border-color:var(--border-hover);color:var(--accent);box-shadow:var(--glow)}
 .footer{text-align:center;padding:38px 24px;color:var(--text-muted);font-size:.8rem;border-top:1px solid var(--border);margin-top:auto;}
 .comment-section{margin-top:48px;padding-top:30px;border-top:1px solid var(--border)}
 .comment-section-title{font-size:1.2rem;font-weight:850;margin-bottom:20px}
-.comment-form{background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);padding:22px;margin-bottom:22px;backdrop-filter:blur(16px);}
+.comment-form{background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);padding:22px;margin-bottom:22px;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);}
 .comment-form-row{display:flex;gap:12px;margin-bottom:12px}
 .comment-form-row input{flex:1;padding:11px 13px;border:1px solid var(--border);border-radius:12px;background:var(--bg-elevated);color:var(--text-primary);font-size:.9rem;}
 .comment-form-row input:focus,.comment-form textarea:focus{outline:none;border-color:var(--border-hover);box-shadow:var(--glow);}
@@ -412,22 +455,25 @@ body.reading-mode .read-toggle{background:var(--accent-gradient);color:var(--acc
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important;}
 }
 `;
+  return _baseCSSCache;
 }
 
+let _adminCSSCache = null;
 function adminCSS() {
-  return cssVars() + cssDarkVars() + gridBackgroundCSS() + postBodyCSS() + toastCSS() + `
+  if (_adminCSSCache) return _adminCSSCache;
+  _adminCSSCache = commonCSS() + `
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC",sans-serif;background:var(--bg-page);color:var(--text-primary);height:100vh;overflow:hidden;display:flex;padding:16px;gap:16px;transition:background-color .25s ease,color .25s ease;}
 a{color:var(--accent-soft);text-decoration:none}
-.side{width:280px;background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);display:flex;flex-direction:column;height:calc(100vh - 32px);backdrop-filter:blur(18px);overflow:hidden;}
-.side-hd{padding:16px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;}
-.side-hd h1{font-size:1rem;font-weight:950;letter-spacing:-.03em;background:var(--accent-gradient);-webkit-background-clip:text;background-clip:text;color:transparent;}
-.side-hd .acts{display:flex;gap:8px;align-items:center}
-.side-hd .acts button:not(.theme-btn){background:none;border:none;cursor:pointer;font-size:.72rem;color:#f87171;font-weight:800;}
+.adm-side{width:280px;background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);display:flex;flex-direction:column;height:calc(100vh - 32px);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);overflow:hidden;}
+.adm-side-hd{padding:16px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;}
+.adm-side-hd h1{font-size:1rem;font-weight:950;letter-spacing:-.03em;background:var(--accent-gradient);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.adm-side-hd .adm-acts{display:flex;gap:8px;align-items:center}
+.adm-side-hd .adm-acts button:not(.theme-btn){background:none;border:none;cursor:pointer;font-size:.72rem;color:#f87171;font-weight:800;}
 .theme-btn,.btn{border-radius:10px;font-weight:800;cursor:pointer;transition:all .2s ease;}
 .theme-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--bg-elevated);border:1px solid var(--border);padding:6px 10px;font-size:.74rem;color:var(--text-secondary);text-decoration:none;}
 .theme-btn:hover{border-color:var(--border-hover);box-shadow:var(--glow);color:var(--text-primary)}
-.side-btns{padding:14px 14px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.adm-side-btns{padding:14px 14px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
 .btn{padding:9px 13px;border:none;font-size:.8rem;display:inline-flex;align-items:center;justify-content:center;gap:6px;}
 .btn-p{background:var(--accent-gradient);color:var(--accent-contrast)}
 .btn-p:hover{box-shadow:var(--glow);transform:translateY(-1px)}
@@ -437,39 +483,46 @@ a{color:var(--accent-soft);text-decoration:none}
 .btn-d{background:rgba(248,113,113,0.08);color:#f87171;border:1px solid rgba(248,113,113,0.18)}
 .btn-d:hover{background:rgba(248,113,113,0.14);box-shadow:0 0 0 1px rgba(248,113,113,0.18)}
 .btn-row{display:flex;gap:8px}.btn-row .btn{flex:1}
-.pfilter{width:calc(100% - 28px);margin:12px 14px 0;padding:9px 12px;border:1px solid var(--border);border-radius:10px;font-size:.8rem;background:var(--bg-elevated);color:var(--text-primary);}
-.pfilter:focus{outline:none;border-color:var(--border-hover);box-shadow:var(--glow)}
-.slist{flex:1;overflow-y:auto;padding:12px 12px}
-.di{position:relative;padding:12px 12px 12px 16px;border-radius:12px;cursor:pointer;margin-bottom:8px;border:1px solid transparent;transition:all .2s ease;background:var(--subtle-bg);}
-.di:hover{border-color:var(--border);transform:translateX(2px)}
-.di.on{background:var(--bg-elevated);border-color:var(--border-hover);box-shadow:var(--glow);}
-.di.on::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:999px;background:var(--accent-gradient);box-shadow:0 0 14px rgba(34,211,238,0.65);}
-.di h3{font-size:.82rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.di span{font-size:.68rem;color:var(--text-muted);margin-top:4px;display:block}
-.main{flex:1;display:flex;flex-direction:column;height:calc(100vh - 32px);background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);overflow:hidden;backdrop-filter:blur(18px);}
-.tb{padding:10px 16px;border-bottom:1px solid var(--border);display:flex;gap:5px;flex-wrap:wrap;align-items:center;background:var(--subtle-bg);}
-.tb button{padding:6px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-elevated);color:var(--text-secondary);font-size:.76rem;font-weight:800;cursor:pointer;transition:all .15s ease;}
-.tb button:hover{border-color:var(--border-hover);color:var(--text-primary);box-shadow:var(--glow)}
-.tb .sep{width:1px;height:18px;background:var(--border);margin:0 6px}
-.tb .vm.on{background:var(--accent-gradient);color:var(--accent-contrast);border-color:transparent}
-.meta{padding:12px 16px;border-bottom:1px solid var(--border);display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;background:var(--subtle-bg);}
-.meta label,.mfull label{display:block;font-size:.68rem;color:var(--text-muted);margin-bottom:4px;font-weight:900;letter-spacing:.06em;text-transform:uppercase}
-.meta input,.mfull input,.mfull textarea{width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:10px;font-size:.84rem;background:var(--bg-elevated);color:var(--text-primary);transition:all .2s ease;}
-.meta input:focus,.mfull input:focus,.mfull textarea:focus{outline:none;border-color:var(--border-hover);box-shadow:var(--glow);}
-.mfull{padding:9px 16px;border-bottom:1px solid var(--border);background:var(--subtle-bg)}
-.mfull textarea{resize:vertical;min-height:46px}
-.crow{display:flex;gap:8px;align-items:center}.crow input{flex:1}
-.cpv{max-height:72px;border-radius:10px;margin-top:8px;display:none;border:1px solid var(--border)}
-.panes{flex:1;display:flex;overflow:hidden}
-.pane{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
-.pane:first-child{border-right:1px solid var(--border)}
-.ph{padding:9px 16px;font-size:.68rem;font-weight:950;color:var(--text-muted);text-transform:uppercase;letter-spacing:.14em;border-bottom:1px solid var(--border);background:var(--subtle-bg);}
+.adm-filter{width:calc(100% - 28px);margin:12px 14px 0;padding:9px 12px;border:1px solid var(--border);border-radius:10px;font-size:.8rem;background:var(--bg-elevated);color:var(--text-primary);}
+.adm-filter:focus{outline:none;border-color:var(--border-hover);box-shadow:var(--glow)}
+.adm-list{flex:1;overflow-y:auto;padding:12px 12px}
+.adm-item{position:relative;padding:12px 12px 12px 16px;border-radius:12px;cursor:pointer;margin-bottom:8px;border:1px solid transparent;transition:all .2s ease;background:var(--subtle-bg);}
+.adm-item:hover{border-color:var(--border);transform:translateX(2px)}
+.adm-item.on{background:var(--bg-elevated);border-color:var(--border-hover);box-shadow:var(--glow);}
+.adm-item.on::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:999px;background:var(--accent-gradient);box-shadow:0 0 14px rgba(34,211,238,0.65);}
+.adm-item h3{font-size:.82rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adm-item-meta{display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap}
+.adm-item-date{font-size:.68rem;color:var(--text-muted)}
+.adm-item-words{font-size:.68rem;color:var(--text-muted)}
+.adm-chip{font-size:.62rem;font-weight:800;padding:1px 7px;border-radius:999px;color:var(--accent);background:var(--bg-elevated);border:1px solid var(--border-hover);white-space:nowrap}
+.adm-main{flex:1;display:flex;flex-direction:column;height:calc(100vh - 32px);background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);overflow:hidden;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);}
+.adm-toolbar{padding:8px 16px;border-bottom:1px solid var(--border);display:flex;gap:5px;flex-wrap:nowrap;align-items:center;background:var(--subtle-bg);overflow-x:auto;scrollbar-width:thin}
+.adm-toolbar button{padding:6px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-elevated);color:var(--text-secondary);font-size:.76rem;font-weight:800;cursor:pointer;transition:all .15s ease;}
+.adm-toolbar button:hover{border-color:var(--border-hover);color:var(--text-primary);box-shadow:var(--glow)}
+.adm-toolbar .adm-sep{width:1px;height:18px;background:var(--border);margin:0 6px}
+.adm-toolbar .adm-vm.on{background:var(--accent-gradient);color:var(--accent-contrast);border-color:transparent}
+.adm-meta{padding:12px 16px;border-bottom:1px solid var(--border);display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;background:var(--subtle-bg);}
+.adm-meta label,.adm-field label{display:block;font-size:.68rem;color:var(--text-muted);margin-bottom:4px;font-weight:900;letter-spacing:.06em;text-transform:uppercase}
+.adm-meta input,.adm-field input,.adm-field textarea{width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:10px;font-size:.84rem;background:var(--bg-elevated);color:var(--text-primary);transition:all .2s ease;}
+.adm-meta input:focus,.adm-field input:focus,.adm-field textarea:focus{outline:none;border-color:var(--border-hover);box-shadow:var(--glow);}
+.adm-field{padding:9px 16px;border-bottom:1px solid var(--border);background:var(--subtle-bg)}
+.adm-field textarea{resize:vertical;min-height:46px}
+.adm-row{display:flex;gap:8px;align-items:center}.adm-row input{flex:1}
+.adm-cover{max-height:72px;border-radius:10px;margin-top:8px;display:none;border:1px solid var(--border)}
+.adm-panes{flex:1;display:flex;overflow:hidden}
+.adm-pane{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.adm-pane:first-child{border-right:1px solid var(--border)}
+.adm-pane-hd{padding:9px 16px;font-size:.68rem;font-weight:950;color:var(--text-muted);text-transform:uppercase;letter-spacing:.14em;border-bottom:1px solid var(--border);background:var(--subtle-bg);}
 #md{flex:1;width:100%;padding:20px;border:none;resize:none;font-family:"JetBrains Mono","Fira Code",ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:.88rem;line-height:1.8;background:transparent;color:var(--text-primary);}
 #md:focus{outline:none}
 #pv{flex:1;overflow-y:auto;padding:22px;background:var(--bg-page)}
-.status{padding:8px 16px;border-top:1px solid var(--border);background:var(--subtle-bg);display:flex;justify-content:space-between;font-size:.7rem;color:var(--text-muted);}
-.ft{padding:12px 16px;border-top:1px solid var(--border);background:var(--subtle-bg);display:flex;justify-content:space-between;align-items:center;}
-.modal{position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;display:none;align-items:center;justify-content:center;backdrop-filter:blur(8px);}
+.adm-status{padding:8px 16px;border-top:1px solid var(--border);background:var(--subtle-bg);display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:.7rem;color:var(--text-muted);}
+.adm-save-state{flex-shrink:0;padding:2px 9px;border-radius:999px;font-size:.66rem;font-weight:800;color:var(--text-muted);background:var(--bg-elevated);border:1px solid var(--border);transition:all .2s ease;}
+.adm-save-state.is-dirty{color:var(--accent);border-color:var(--border-hover);box-shadow:var(--glow)}
+.adm-kbd{flex:1;text-align:center;font-size:.66rem;color:var(--text-muted);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:860px){.adm-kbd{display:none}}
+.adm-bar{padding:12px 16px;border-top:1px solid var(--border);background:var(--subtle-bg);display:flex;justify-content:space-between;align-items:center;}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;display:none;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);}
 .modal.show{display:flex}
 .modal-box{background:var(--bg-card);border:1px solid var(--border);border-radius:18px;padding:24px;width:90%;max-width:600px;max-height:80vh;display:flex;flex-direction:column;box-shadow:var(--shadow);}
 .modal-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid var(--border);padding-bottom:12px}
@@ -481,22 +534,27 @@ a{color:var(--accent-soft);text-decoration:none}
 .admin-cmt-author{font-weight:700;color:var(--text-primary);margin-bottom:4px}
 .admin-cmt-text{color:var(--text-secondary);white-space:pre-wrap;word-break:break-word;margin-top:4px}
 .admin-cmt-date{font-size:.72rem;color:var(--text-muted)}
-body.mode-edit .pane:last-child{display:none}
-body.mode-edit .pane:first-child{border-right:none}
-body.mode-preview .pane:first-child{display:none}
-body.fullscreen{padding:0}
-body.fullscreen .side{display:none}
-body.fullscreen .meta,body.fullscreen .mfull{display:none}
-body.fullscreen .main{height:100vh;border-radius:0;border:none}
+body.mode-edit .adm-pane:last-child{display:none}
+body.mode-edit .adm-pane:first-child{border-right:none}
+body.mode-preview .adm-pane:first-child{display:none}
 @media(max-width:860px){
   body{height:auto;min-height:100vh;overflow:auto;flex-direction:column}
-  .side{width:100%;height:auto;max-height:300px}
-  .main{height:auto;min-height:800px}
-  .panes{flex-direction:column}
-  .pane:first-child{border-right:none;border-bottom:1px solid var(--border)}
-  .meta{grid-template-columns:1fr 1fr}
+  .adm-side{width:100%;height:auto;max-height:42vh}
+  .adm-main{height:auto;min-height:820px}
+  .adm-panes{flex-direction:column}
+  .adm-pane{min-height:320px}
+  .adm-pane:first-child{border-right:none;border-bottom:1px solid var(--border)}
+  .adm-meta{grid-template-columns:1fr 1fr}
+  .adm-bar{flex-wrap:wrap;gap:8px}
+  .adm-bar a,.adm-bar button{margin-left:0!important}
+  .adm-item{padding:13px 12px 13px 16px}
+}
+@media(max-width:560px){
+  .adm-meta{grid-template-columns:1fr}
+  .adm-side{max-height:38vh}
 }
 `;
+  return _adminCSSCache;
 }
 
 function preconnectTags() {
@@ -684,11 +742,16 @@ function escapeHtml(s) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
 }
 
+// 浏览器端同一套转义逻辑（esc），注入到各页面 <script> 中，避免逐页重复定义
+function escapeClientJS() {
+  return `function esc(s){if(typeof s!=="string")return"";return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;");}`;
+}
+
 function safeJsonForScript(obj) {
   return JSON.stringify(obj)
     .replace(/</g, '\\u003c')
-    .replace(new RegExp('\\u2028', 'g'), '\\u2028')
-    .replace(new RegExp('\\u2029', 'g'), '\\u2029');
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 }
 
 function isValidSlug(s) {
@@ -711,20 +774,25 @@ function isValidOrigin(req, url) {
   try { return new URL(o).host === url.host; } catch { return false; }
 }
 
+// CSP 允许的 CDN 来源：静态常量提到模块级，避免每个 HTML 请求重建字符串
+const CDN_HOSTS = "https://cdn.jsdelivr.net https://cdnjs.cloudflare.com";
+
 function addSecurityHeaders(response, nonce) {
   const h = new Headers(response.headers);
   h.set("X-Content-Type-Options", "nosniff");
   h.set("X-Frame-Options", "DENY");
   h.set("Referrer-Policy", "strict-origin-when-cross-origin");
   h.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  // 关掉用不到的浏览器能力，降低被第三方脚本/嵌入利用的面
+  h.set("Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=(), usb=()");
+  h.set("Cross-Origin-Opener-Policy", "same-origin");
   if ((h.get("Content-Type") || "").includes("text/html")) {
-    const cdnHosts = "https://cdn.jsdelivr.net https://cdnjs.cloudflare.com";
     const csp = [
       "default-src 'self'",
-      `script-src 'self' 'nonce-${nonce}' ${cdnHosts}`,
-      `style-src 'self' 'unsafe-inline' ${cdnHosts}`,
+      `script-src 'self' 'nonce-${nonce}' ${CDN_HOSTS}`,
+      `style-src 'self' 'unsafe-inline' ${CDN_HOSTS}`,
       "img-src 'self' data: https:",
-      `connect-src 'self' ${cdnHosts}`,
+      `connect-src 'self' ${CDN_HOSTS}`,
       "frame-src 'none'",
       "object-src 'none'",
       "base-uri 'none'",
@@ -818,13 +886,12 @@ function noStoreHeaders(extra = {}) {
 // JWT 签名密钥派生：从 JWT_SECRET 用 HKDF 派生独立的 hmacKey（仅用于 token 签名）
 // 注意：密码校验盐不使用派生值，保持与历史版本一致（见 requireAuthConfig）
 // 通过 module-level cache 避免每个请求重复派生（同一 isolate 内复用）
-let _keysCache = null, _keysMasterHash = null;
+let _keysCache = null, _keysMaster = null;
 async function deriveKeys(env) {
   const master = (env.JWT_SECRET || "").trim();
   if (master.length < 8) throw new Error("JWT_SECRET not configured");
-  const masterHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(master));
-  const masterHashHex = Array.from(new Uint8Array(masterHash)).map(b => b.toString(16).padStart(2, "0")).join("");
-  if (_keysCache && _keysMasterHash === masterHashHex) return _keysCache;
+  // 缓存比对直接用密钥原文即可，省掉每个 admin 请求一次的 SHA-256 digest
+  if (_keysCache && _keysMaster === master) return _keysCache;
   const enc = new TextEncoder();
   const baseKey = await crypto.subtle.importKey("raw", enc.encode(master), "HKDF", false, ["deriveBits"]);
   const hmacBits = await crypto.subtle.deriveBits(
@@ -832,7 +899,7 @@ async function deriveKeys(env) {
     baseKey, 256
   );
   _keysCache = { hmacKey: Array.from(new Uint8Array(hmacBits)).map(b => b.toString(16).padStart(2, "0")).join("") };
-  _keysMasterHash = masterHashHex;
+  _keysMaster = master;
   return _keysCache;
 }
 
@@ -894,7 +961,9 @@ function normalizeIndex(idx) {
       category: typeof p.category === "string" ? p.category : "",
       summary: typeof p.summary === "string" ? p.summary : "",
       cover: typeof p.cover === "string" ? p.cover : "",
-      tags: Array.isArray(p.tags) ? p.tags.slice(0, 5).map(t => String(t)) : [],
+      tags: Array.isArray(p.tags) ? p.tags.slice(0, CONFIG.limits.tagsMaxCount).map(t => String(t)) : [],
+      // 正文总字数，保存时计算，用于首页阅读时长；0 表示存量文章尚未补齐
+      words: Number.isFinite(p.words) && p.words > 0 ? Math.floor(p.words) : 0,
       publishedAt: typeof p.publishedAt === "string" && p.publishedAt ? p.publishedAt : "",
       updatedAt: typeof p.updatedAt === "string" && p.updatedAt ? p.updatedAt : ""
     }));
@@ -959,6 +1028,87 @@ async function getPostIndex(env) {
   return sortIndex(normalizeIndex(idx));
 }
 
+// ---------- 全文检索索引 ----------
+// 索引以单个 KV 键存放（[{slug,title,tags,text}]），检索时只需 1 次 KV 读。
+// 不做倒排表/分词：中文子串匹配已够用，倒排属于过度工程。
+const SEARCH_INDEX_KEY = "search:index";
+
+// Markdown -> 检索用纯文本：剥离代码块、行内代码、图片、链接地址与标记符号。
+// 不剥离代码块的话，搜 "const" / "function" 会命中一片噪音。
+function markdownToPlainText(md) {
+  if (typeof md !== "string") return "";
+  return md
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/~~~[\s\S]*?~~~/g, " ")
+    .replace(/`[^`\n]*`/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s*/gm, "")
+    .replace(/^\s{0,3}>\s?/gm, "")
+    .replace(/^\s{0,3}[-*+]\s+/gm, "")
+    .replace(/^\s{0,3}\d+\.\s+/gm, "")
+    .replace(/^\s{0,3}\|.*\|\s*$/gm, m => m.replace(/\|/g, " "))
+    .replace(/^\s*[-=:| ]{3,}$/gm, " ")
+    .replace(/[*_~]{1,3}/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// 命中片段：取关键词前后各 snippetRadius 个字符，两端加省略号
+function makeSnippet(text, pos, kwLen) {
+  const r = CONFIG.search.snippetRadius;
+  const start = Math.max(0, pos - r);
+  const end = Math.min(text.length, pos + kwLen + r);
+  return (start > 0 ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
+}
+
+// 文章新增/编辑/删除后让索引失效，下次检索时惰性重建
+function invalidateSearchIndex(env) {
+  try { return Promise.resolve(env.BLOG_KV.delete(SEARCH_INDEX_KEY)).catch(() => null); }
+  catch (e) { return Promise.resolve(null); }
+}
+
+async function buildSearchIndex(env) {
+  const idx = (await getPostIndex(env)) || [];
+  const out = [];
+  const backfill = new Map();
+  for (const p of idx) {
+    const md = await safeKVGet(env.BLOG_KV, "post:" + p.slug);
+    if (md === null) continue;
+    out.push({
+      slug: p.slug,
+      title: p.title || "",
+      tags: Array.isArray(p.tags) ? p.tags : [],
+      text: truncateToBytes(markdownToPlainText(md), CONFIG.search.indexTextBytes)
+    });
+    // 顺带补齐存量文章字数（首页阅读时长用），只补缺失的
+    if (!p.words) backfill.set(p.slug, getWordCount(md));
+  }
+  try { await env.BLOG_KV.put(SEARCH_INDEX_KEY, JSON.stringify(out)); }
+  catch (e) { console.error("search_index_put_error:", e.message); }
+  if (backfill.size) {
+    try {
+      // 写完前重读一次索引，尽量缩小与并发保存之间的竞态窗口
+      const fresh = (await getPostIndex(env)) || [];
+      let changed = false;
+      for (const p of fresh) {
+        if (!p.words && backfill.has(p.slug)) { p.words = backfill.get(p.slug); changed = true; }
+      }
+      if (changed) await env.BLOG_KV.put("post:list_index", JSON.stringify(fresh));
+    } catch (e) { console.error("backfill_words_error:", e.message); }
+  }
+  return out;
+}
+
+async function getSearchIndex(env) {
+  const raw = await safeKVGet(env.BLOG_KV, SEARCH_INDEX_KEY);
+  if (raw === null) return buildSearchIndex(env);
+  const arr = safeJsonParse(raw, null);
+  if (!Array.isArray(arr)) return buildSearchIndex(env);
+  return arr;
+}
+
 export default {
   async fetch(request, env, ctx) {
     try {
@@ -1006,7 +1156,7 @@ async function handleRequest(request, env, ctx) {
     return addSecurityHeaders(await handlePostDetail(slug, env, ctx, nonce, url), nonce);
   }
   if (url.pathname === "/api/search") {
-    return addSecurityHeaders(await handleSearch(env, url), nonce);
+    return addSecurityHeaders(await handleSearch(request, env, url), nonce);
   }
   if (url.pathname === "/api/comments" && method === "GET") {
     return addSecurityHeaders(await handleGetComments(env, url), nonce);
@@ -1206,20 +1356,62 @@ async function handleTagsPage(env, nonce) {
   return new Response(html, { headers: htmlCacheHeaders({ "Content-Type": "text/html; charset=utf-8" }) });
 }
 
-async function handleSearch(env, url) {
-  const rawQ = url.searchParams.get("q") || "";
-  const kw = rawQ.toLowerCase().trim().slice(0, 100);
-  let limit = parseInt(url.searchParams.get("limit")) || 20;
-  limit = Math.max(1, Math.min(limit, 50));
-  const ps = (await getPostIndex(env)) || [];
-  const matched = !kw
-    ? ps.slice(0, limit)
-    : ps.filter(p => (p.title && p.title.toLowerCase().includes(kw)) || (p.summary && p.summary.toLowerCase().includes(kw))).slice(0, limit);
-  const result = matched.map(p => ({
-    slug: p.slug, title: p.title, date: p.date, category: p.category,
-    summary: p.summary, cover: p.cover, tags: p.tags
-  }));
-  return jsonResponse(result, 200, publicCacheHeaders());
+async function handleSearch(req, env, url) {
+  const S = CONFIG.search;
+  try {
+    // 每次检索都要读一次索引大值，必须限流，否则可被循环请求打穿 KV 日读额度
+    const ip = (req && req.headers.get("CF-Connecting-IP")) || "local";
+    const rk = "rate:search:" + ip;
+    let at = parseInt((await safeKVGet(env.BLOG_KV, rk)) || "0", 10);
+    if (!Number.isFinite(at)) at = 0;
+    if (at >= S.rateLimitPerIP) {
+      return jsonResponse({ error: "检索过于频繁" }, 429, noStoreHeaders());
+    }
+
+    const kw = (url.searchParams.get("q") || "").toLowerCase().trim().slice(0, 100);
+    let limit = parseInt(url.searchParams.get("limit")) || S.maxResults;
+    limit = Math.max(1, Math.min(limit, 50));
+    const idx = (await getPostIndex(env)) || [];
+
+    let matched;
+    if (!kw) {
+      matched = idx.slice(0, limit).map(p => ({ p, score: 0, snippet: "" }));
+    } else {
+      const sidx = await getSearchIndex(env);
+      const meta = new Map(idx.map(p => [p.slug, p]));
+      const scored = [];
+      for (const e of sidx) {
+        const m = meta.get(e.slug);
+        if (!m) continue;
+        let score = 0, snippet = "";
+        const W = CONFIG.search;
+        if (e.title && e.title.toLowerCase().includes(kw)) score += W.weightTitle;
+        if (Array.isArray(e.tags) && e.tags.some(t => String(t).toLowerCase().includes(kw))) score += W.weightTag;
+        if (m.category && m.category.toLowerCase().includes(kw)) score += W.weightCategory;
+        if (m.summary && m.summary.toLowerCase().includes(kw)) score += W.weightSummary;
+        const pos = e.text ? e.text.toLowerCase().indexOf(kw) : -1;
+        if (pos !== -1) {
+          score += W.weightBody;
+          snippet = makeSnippet(e.text, pos, kw.length);
+        }
+        if (score > 0) scored.push({ p: m, score, snippet });
+      }
+      // 同分按日期倒序，保证结果稳定
+      scored.sort((a, b) => b.score - a.score || String(b.p.date || "").localeCompare(String(a.p.date || "")));
+      matched = scored.slice(0, limit);
+    }
+
+    await env.BLOG_KV.put(rk, String(at + 1), { expirationTtl: S.rateLimitTTL });
+    const results = matched.map(x => ({
+      slug: x.p.slug, title: x.p.title, date: x.p.date, category: x.p.category,
+      summary: x.p.summary, cover: x.p.cover, tags: x.p.tags,
+      score: x.score, snippet: x.snippet
+    }));
+    return jsonResponse({ results, count: results.length }, 200, noStoreHeaders());
+  } catch (e) {
+    console.error("search_error:", e.message);
+    return jsonResponse({ error: "Internal Server Error" }, 500, noStoreHeaders());
+  }
 }
 
 async function handleGetComments(env, url) {
@@ -1236,7 +1428,7 @@ async function handleGetComments(env, url) {
 async function handlePostComment(req, env) {
   try {
     const cl = parseInt(req.headers.get("content-length") || "0", 10);
-    if (cl > 20000) return jsonResponse({ error: "Payload too large" }, 413, noStoreHeaders());
+    if (cl > CONFIG.limits.commentPayloadMaxBytes) return jsonResponse({ error: "Payload too large" }, 413, noStoreHeaders());
     const ip = req.headers.get("CF-Connecting-IP") || "local";
     const rk = "rate:comment:" + ip;
     let at = parseInt((await safeKVGet(env.BLOG_KV, rk)) || "0", 10);
@@ -1301,7 +1493,7 @@ async function handlePostComment(req, env) {
 async function handleAdminLogin(req, env, ctx) {
   try {
     const cl = parseInt(req.headers.get("content-length") || "0", 10);
-    if (cl > 10000) return jsonResponse({ error: "Payload too large" }, 413, { "Cache-Control": "no-store" });
+    if (cl > CONFIG.limits.loginPayloadMaxBytes) return jsonResponse({ error: "Payload too large" }, 413, { "Cache-Control": "no-store" });
     const ip = req.headers.get("CF-Connecting-IP") || "local";
     const rk = "rate:login:" + ip;
     let at = parseInt((await safeKVGet(env.BLOG_KV, rk)) || "0", 10);
@@ -1401,7 +1593,7 @@ async function handleSavePost(req, env, ctx) {
         !markdown || typeof markdown !== "string") {
       return adminJsonResponse({ error: "请填写完整，别名仅支持中文、字母、数字和横线" }, 400);
     }
-    if (markdown.length > 1000000) return adminJsonResponse({ error: "文章内容过长" }, 400);
+    if (markdown.length > CONFIG.limits.markdownMaxChars) return adminJsonResponse({ error: "文章内容过长" }, 400);
     const safeTags = Array.isArray(tags) ? tags : [];
     const safeDate = typeof date === "string" && date.trim() ? date.trim().slice(0, 20) : new Date().toISOString().split("T")[0];
     let idx = await getPostIndex(env);
@@ -1409,11 +1601,15 @@ async function handleSavePost(req, env, ctx) {
     const existing = idx.find(p => p.slug === slug);
     const now = new Date().toISOString();
     const sm = {
-      title: truncateToBytes(title.trim(), 120),
+      title: truncateToBytes(title.trim(), CONFIG.limits.titleMaxBytes),
       date: safeDate,
-      category: truncateToBytes(typeof category === "string" ? category : "", 60),
-      tags: safeTags.slice(0, 5).map(t => truncateToBytes(String(t), 40)),
-      summary: truncateToBytes(typeof summary === "string" ? summary : "", 200),
+      category: truncateToBytes(typeof category === "string" ? category : "", CONFIG.limits.categoryMaxBytes),
+      tags: safeTags.slice(0, CONFIG.limits.tagsMaxCount).map(t => truncateToBytes(String(t), CONFIG.limits.tagMaxBytes)),
+      // 摘要留空时自动从正文开头截取，否则搜索/列表都拿不到任何正文信息
+      summary: (typeof summary === "string" && summary.trim())
+        ? truncateToBytes(summary, CONFIG.limits.summaryMaxBytes)
+        : truncateToBytes(markdownToPlainText(markdown).slice(0, CONFIG.limits.summaryAutoChars), CONFIG.limits.summaryMaxBytes),
+      words: getWordCount(markdown),
       cover: cover && typeof cover === "string" && /^\/media\/[a-zA-Z0-9._-]+$/.test(cover) ? cover : "",
       publishedAt: existing && existing.publishedAt ? existing.publishedAt : now,
       updatedAt: now
@@ -1428,6 +1624,7 @@ async function handleSavePost(req, env, ctx) {
       try { await rebuildPostIndex(env); } catch (e2) { console.error("list_index_rebuild_error:", e2.message); }
     }
     ctx.waitUntil(purgeCache(env, req, slug).catch(e => console.error("Purge:", e.message)));
+    ctx.waitUntil(invalidateSearchIndex(env).catch(e => console.error("InvalidateIdx:", e.message)));
     ctx.waitUntil(auditLog(env, "save_post", slug));
     return adminJsonResponse({ success: true });
   } catch (e) {
@@ -1454,6 +1651,7 @@ async function handleDeletePost(req, env, ctx) {
       try { await rebuildPostIndex(env); } catch (e2) { console.error("list_index_rebuild_error:", e2.message); }
     }
     ctx.waitUntil(purgeCache(env, req, slug).catch(e => console.error("Purge:", e.message)));
+    ctx.waitUntil(invalidateSearchIndex(env).catch(e => console.error("InvalidateIdx:", e.message)));
     ctx.waitUntil(auditLog(env, "delete_post", slug));
     return adminJsonResponse({ success: true });
   } catch (e) {
@@ -1481,6 +1679,22 @@ async function handleDeleteComment(req, env) {
   }
 }
 
+// 依据文件头字节判断真实图片类型，不信任客户端声明的 Content-Type。
+// 否则可把 <script> 内容声明成 image/png 上传，落到 /media/ 下被当作图片分发。
+function sniffImageType(head) {
+  if (!head || head.length < 12) return "";
+  const b = head;
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47 &&
+      b[4] === 0x0D && b[5] === 0x0A && b[6] === 0x1A && b[7] === 0x0A) return "png";
+  if (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return "jpg";
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38 &&
+      (b[4] === 0x37 || b[4] === 0x39) && b[5] === 0x61) return "gif";
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 &&
+      b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "webp";
+  return "";
+}
+const SNIFF_MIME = { png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+
 async function handleUpload(req, env) {
   try {
     if (!env.BLOG_R2) return adminJsonResponse({ error: "R2 missing" }, 500);
@@ -1488,10 +1702,11 @@ async function handleUpload(req, env) {
     const f = fd.get("file");
     if (!f) return adminJsonResponse({ error: "No file" }, 400);
     if (typeof f.size === "number" && f.size > CONFIG.upload.maxSize) return adminJsonResponse({ error: "文件过大，最大 8MB" }, 400);
-    const m = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
-    const fileType = (f.type || "").split(";")[0].trim().toLowerCase();
-    const ext = m[fileType];
-    if (!ext) return adminJsonResponse({ error: "仅限图片" }, 400);
+    // 真实类型以文件头为准，扩展名与 Content-Type 都由它推导
+    const head = new Uint8Array(await f.slice(0, 12).arrayBuffer());
+    const ext = sniffImageType(head);
+    const fileType = SNIFF_MIME[ext];
+    if (!fileType) return adminJsonResponse({ error: "不是有效的图片文件" }, 400);
     const n = crypto.randomUUID() + "." + ext;
     await env.BLOG_R2.put(n, f.stream(), { httpMetadata: { contentType: fileType } });
     return adminJsonResponse({ success: true, url: "/media/" + n });
@@ -1521,6 +1736,8 @@ async function handleRebuildIndex(env) {
     await env.BLOG_KV.put("lock:rebuild_index", String(Date.now()), { expirationTtl: 600 });
     try {
       await rebuildPostIndex(env);
+      // 顺带重建全文检索索引，并补齐存量文章字数（首页阅读时长依赖它）
+      await buildSearchIndex(env);
       await auditLog(env, "rebuild_index", "");
       return adminJsonResponse({ success: true });
     } catch (e) {
@@ -1555,15 +1772,24 @@ async function purgeCache(env, req, slug) {
   }
 }
 
+// 预编译正则：getWordCount 在首页列表里按文章数反复调用，避免每次重新构造
+const RE_CJK = /[\u4e00-\u9fa5]/g;
+const RE_EN = /[a-zA-Z0-9]+/g;
 function getWordCount(t) {
   if (!t) return 0;
-  const cn = t.match(new RegExp('[\\u4e00-\\u9fa5]', 'g')) || [];
-  const en = t.replace(new RegExp('[\\u4e00-\\u9fa5]', 'g'), '').match(/[a-zA-Z0-9]+/g) || [];
+  const cn = t.match(RE_CJK) || [];
+  const en = t.replace(RE_CJK, "").match(RE_EN) || [];
   return cn.length + en.length;
 }
 
 function getReadingTime(t) {
   return Math.ceil(getWordCount(t) / CONFIG.readingSpeed) + " 分钟";
+}
+
+// 列表页用保存时算好的全文字数；存量文章缺 words 时退回按摘要估算
+function getReadingTimeByWords(words, fallbackText) {
+  const w = Number.isFinite(words) && words > 0 ? words : getWordCount(fallbackText || "");
+  return Math.ceil(w / CONFIG.readingSpeed) + " 分钟";
 }
 
 function themeInitScript() {
@@ -1619,8 +1845,10 @@ async function handleHome(env, params, nonce) {
   const dp = filtered.slice((page - 1) * CONFIG.postsPerPage, page * CONFIG.postsPerPage);
 
   let fb = "";
-  if (fc) fb = `<div style="margin-bottom:20px;font-size:.9rem;color:var(--accent);background:var(--bg-card);padding:10px 16px;border-radius:12px;display:inline-block;border:1px solid var(--border)">📁 ${escapeHtml(fc)} <a href="/" style="margin-left:8px;color:var(--text-muted)">✕</a></div>`;
-  if (ft) fb = `<div style="margin-bottom:20px;font-size:.9rem;color:var(--accent);background:var(--bg-card);padding:10px 16px;border-radius:12px;display:inline-block;border:1px solid var(--border)">🏷️ ${escapeHtml(ft)} <a href="/" style="margin-left:8px;color:var(--text-muted)">✕</a></div>`;
+  if (fc || ft) {
+    const label = fc ? "📁 " + escapeHtml(fc) : "🏷️ " + escapeHtml(ft);
+    fb = `<div style="margin-bottom:20px;font-size:.9rem;color:var(--accent);background:var(--bg-card);padding:10px 16px;border-radius:12px;display:inline-block;border:1px solid var(--border)">${label} <a href="/" style="margin-left:8px;color:var(--text-muted)">✕</a></div>`;
+  }
 
   const ph = dp.length === 0
     ? `<div style="text-align:center;padding:60px 0;color:var(--text-muted)">暂无文章</div>`
@@ -1629,14 +1857,14 @@ async function handleHome(env, params, nonce) {
         const postUrl = "/posts/" + encodeURIComponent(p.slug || "");
         const cv = p.cover ? `<img class="post-card-cover" src="${escapeHtml(p.cover)}" alt="${escapeHtml(p.title)}" loading="lazy">` : "";
         return `
-<article class="post-card visible">
+<article class="post-card">
   ${cv}
   <div class="post-card-body">
     <h2 class="post-card-title"><a href="${postUrl}">${escapeHtml(p.title)}</a></h2>
     <div class="post-card-meta">
       <span>📅 ${escapeHtml(p.date || "")}</span>
       ${p.category ? `<span>📂 ${escapeHtml(p.category)}</span>` : ""}
-      <span>📖 ${getReadingTime(p.summary || "")}</span>
+      <span>📖 ${getReadingTimeByWords(p.words, p.summary)}</span>
     </div>
     <p class="post-card-excerpt">${escapeHtml(ex)}${(p.summary || "").length > CONFIG.excerptLength ? "..." : ""}</p>
     <a href="${postUrl}" class="post-card-more">阅读全文 →</a>
@@ -1661,19 +1889,31 @@ async function handleHome(env, params, nonce) {
     pg = `<nav class="pagination">${b}</nav>`;
   }
 
-  const lightPosts = posts.map(p => ({
-    slug: p.slug, title: p.title, date: p.date, category: p.category,
-    summary: (p.summary || "").slice(0, CONFIG.excerptLength), cover: p.cover
-  }));
+  // 内联检索数据：短键名 + 摘要截断，文章数超过阈值则不内联（完全走 /api/search）
+  const inlinePosts = posts.length <= CONFIG.search.inlineMaxPosts
+    ? posts.map(p => ({
+        s: p.slug,
+        t: p.title,
+        d: p.date,
+        c: p.category,
+        x: (p.summary || "").slice(0, CONFIG.search.inlineSummaryChars)
+      }))
+    : [];
 
   const homeScript = `
-var allPosts=${safeJsonForScript(lightPosts)};
+var S=${safeJsonForScript({
+  min: CONFIG.search.minKeywordLength,
+  debounce: CONFIG.search.debounceMs,
+  excerpt: CONFIG.excerptLength,
+  inline: inlinePosts.length
+})};
+var allPosts=${safeJsonForScript(inlinePosts)};
 var si=document.getElementById("searchInput"),
     pl=document.getElementById("postsList"),
     sinfo=document.getElementById("searchInfo"),
     pgNav=document.querySelector(".pagination");
 var originalHtml = pl.innerHTML;
-function esc(s){if(typeof s!=="string")return"";return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;");}
+${escapeClientJS()}
 function hl(s,kw){
   if(typeof s!=="string")return"";
   if(!kw)return esc(s);
@@ -1683,6 +1923,18 @@ function hl(s,kw){
   if(i===-1)return esc(s);
   return esc(s.slice(0,i))+'<mark style="background:rgba(34,211,238,.18);color:var(--accent);padding:0 2px;border-radius:3px">'+esc(s.slice(i,i+kw.length))+'</mark>'+esc(s.slice(i+kw.length));
 }
+// 统一字段读取：本地内联用短键（s/t/d/c/x），服务端返回用全名
+function fld(p,a,b){ var v=p[a]; return (v===undefined||v===null)?(p[b]||""):v; }
+function cardHtml(p,kw){
+  var slug=fld(p,"s","slug"), url='/posts/'+encodeURIComponent(slug);
+  var ti=hl(fld(p,"t","title"),kw);
+  var snip=fld(p,"","snippet");
+  var ex=snip?hl(snip,kw):hl(fld(p,"x","summary").slice(0,S.excerpt),kw);
+  var cv=fld(p,"","cover")?'<img class="post-card-cover" src="'+esc(fld(p,"","cover"))+'" alt="" loading="lazy">':"";
+  var cat=fld(p,"c","category");
+  return '<article class="post-card">'+cv+'<div class="post-card-body"><h2 class="post-card-title"><a href="'+url+'">'+ti+'</a></h2><div class="post-card-meta"><span>📅 '+esc(fld(p,"d","date"))+'</span>'+(cat?'<span>📂 '+esc(cat)+'</span>':"")+'</div><p class="post-card-excerpt">'+ex+'</p><a href="'+url+'" class="post-card-more">阅读全文 →</a></div></article>';
+}
+function showEmpty(msg){ pl.innerHTML='<div style="text-align:center;padding:60px 0;color:var(--text-muted)">'+esc(msg)+'</div>'; }
 function rc(l,kw){
   if(!kw){
     pl.innerHTML = originalHtml;
@@ -1691,35 +1943,48 @@ function rc(l,kw){
     return;
   }
   if(pgNav) pgNav.style.display = "none";
-  if(!l.length){
-    pl.innerHTML='<div style="text-align:center;padding:60px 0;color:var(--text-muted)">未检索到匹配文章</div>';
-    sinfo.textContent="找到 0 篇文章";
-    return;
-  }
+  if(!l.length){ showEmpty("未检索到匹配文章"); sinfo.textContent="找到 0 篇文章"; return; }
   sinfo.textContent="找到 "+l.length+" 篇文章";
-  pl.innerHTML=l.map(function(p){
-    var ex=hl((p.summary||"").slice(0,${CONFIG.excerptLength}),kw);
-    var ti=hl(p.title,kw);
-    var cv=p.cover?'<img class="post-card-cover" src="'+esc(p.cover)+'" alt="" loading="lazy">':"";
-    var url='/posts/'+encodeURIComponent(p.slug||'');
-    return '<article class="post-card visible">'+cv+'<div class="post-card-body"><h2 class="post-card-title"><a href="'+url+'">'+ti+'</a></h2><div class="post-card-meta"><span>📅 '+esc(p.date||"")+'</span>'+(p.category?'<span>📂 '+esc(p.category)+'</span>':"")+'</div><p class="post-card-excerpt">'+ex+'</p><a href="'+url+'" class="post-card-more">阅读全文 →</a></div></article>';
-  }).join("");
+  pl.innerHTML=l.map(function(p){return cardHtml(p,kw);}).join("");
+}
+// 本地即时过滤：只覆盖标题+摘要，零延迟，同时作为服务端不可用时的降级
+function localMatch(kw){
+  return allPosts.filter(function(p){
+    return (p.t&&p.t.toLowerCase().includes(kw))||(p.x&&p.x.toLowerCase().includes(kw));
+  }).slice(0,50);
+}
+// 服务端全文检索：带相关度排序与命中片段，结果用 seq 防止乱序覆盖
+var tmr=null, seq=0, ctl=null;
+function remoteSearch(kw){
+  var my=++seq;
+  if(ctl){ try{ ctl.abort(); }catch(e){} }
+  if(window.AbortController) ctl=new AbortController();
+  fetch("/api/search?q="+encodeURIComponent(kw),{signal:ctl?ctl.signal:undefined})
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(my!==seq) return;
+      rc((d&&d.results)||[], kw);
+    })
+    .catch(function(e){
+      // 失败（含 abort）时保留已渲染的本地结果，不打断输入
+      if(my===seq && e && e.name!=="AbortError") console.warn("search failed", e);
+    });
 }
 si.addEventListener("input",function(e){
   var kw=e.target.value.toLowerCase().trim();
-  if(!kw){rc([], "");return;}
-  rc(allPosts.filter(function(p){
-    return (p.title&&p.title.toLowerCase().includes(kw))||(p.summary&&p.summary.toLowerCase().includes(kw));
-  }).slice(0,50),kw);
+  if(!kw){ clearTimeout(tmr); rc([], ""); return; }
+  // 无内联数据（文章数超阈值）时，未达最小长度给提示而不是误报"没找到"
+  if(!S.inline && kw.length<S.min){
+    clearTimeout(tmr);
+    if(pgNav) pgNav.style.display = "none";
+    sinfo.textContent="";
+    showEmpty("请输入至少 "+S.min+" 个字符");
+    return;
+  }
+  rc(localMatch(kw),kw);
+  clearTimeout(tmr);
+  if(kw.length>=S.min) tmr=setTimeout(function(){ remoteSearch(kw); }, S.debounce);
 });
-if(window.IntersectionObserver && window.CSS && CSS.supports && !CSS.supports("animation-timeline: view()")){
-  var ob=new IntersectionObserver(function(en){
-    en.forEach(function(x){
-      if(x.isIntersecting){x.target.classList.add("visible");ob.unobserve(x.target);}
-    });
-  },{threshold:.1});
-  document.querySelectorAll(".post-card").forEach(function(el){ob.observe(el);});
-}
 // 快捷键：/ 聚焦搜索，Esc 清空并失焦
 document.addEventListener("keydown",function(e){
   var inField=e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA");
@@ -1945,7 +2210,7 @@ async function handlePostDetail(slug, env, ctx, nonce, url) {
     },300);
   },{passive:true});
   var cl=document.getElementById("cList");
-  function esc(s){if(typeof s!=="string")return"";return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;");}
+  ${escapeClientJS()}
   function relTime(iso){
     if (!iso || typeof iso !== "string") return "";
     var time = new Date(iso).getTime();
@@ -2065,7 +2330,13 @@ async function handlePostDetail(slug, env, ctx, nonce, url) {
   ${preconnectTags()}
   <script nonce="${nonce}">${themeInitScript()}</script>
   <script nonce="${nonce}">${markdownLoaderJS()}</script>
-  <style>${baseCSS()}@media(max-width:960px){.toc-wrap{display:none}}</style>
+  <style>${baseCSS()}
+    @media(max-width:960px){.toc-wrap{display:none}}
+    /* 正文卡片化：与 .post-card/.side-card/.comment-form 同一套表面 token，
+       避免 body::before/::after 的网格与光晕直接透到正文文字下 */
+    .content{background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);padding:26px 28px;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+    @media(max-width:640px){.content{padding:20px 16px}}
+  </style>
 </head>
 <body>
   <div class="reading-progress" id="rp"></div>
@@ -2156,7 +2427,7 @@ document.getElementById("lf").addEventListener("submit",async function(e){
     ${gridBackgroundCSS()}
     *{margin:0;padding:0;box-sizing:border-box}
     body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;background:var(--bg-page);display:flex;align-items:center;justify-content:center;height:100vh;color:var(--text-primary);transition:background-color .25s ease,color .25s ease;}
-    .card{background:var(--bg-card);padding:2.8rem;border-radius:22px;border:1px solid var(--border);box-shadow:var(--shadow);width:100%;max-width:380px;backdrop-filter:blur(24px) saturate(160%);}
+    .card{background:var(--bg-card);padding:2.8rem;border-radius:22px;border:1px solid var(--border);box-shadow:var(--shadow);width:100%;max-width:380px;-webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%);}
     h1{font-size:1.5rem;font-weight:950;text-align:center;margin-bottom:1.8rem;letter-spacing:-.04em;background:var(--accent-gradient);-webkit-background-clip:text;background-clip:text;color:transparent;}
     label{display:block;font-size:.78rem;color:var(--text-secondary);margin-bottom:.45rem;font-weight:800}
     input{width:100%;padding:.8rem .9rem;border:1px solid var(--border);border-radius:12px;font-size:1rem;background:var(--bg-elevated);color:var(--text-primary);margin-bottom:1.1rem;transition:all .2s ease;}
@@ -2187,9 +2458,13 @@ document.getElementById("lf").addEventListener("submit",async function(e){
 async function renderDashboardView(env, nonce) {
   const posts = (await getPostIndex(env)) || [];
   const si = posts.map(p => `
-<div class="di" data-slug="${escapeHtml(p.slug)}">
+<div class="adm-item" data-slug="${escapeHtml(p.slug)}">
   <h3>${escapeHtml(p.title)}</h3>
-  <span>📅 ${escapeHtml(p.date || "")}</span>
+  <div class="adm-item-meta">
+    <span class="adm-item-date">📅 ${escapeHtml(p.date || "")}</span>
+    ${p.category ? `<span class="adm-chip">${escapeHtml(p.category)}</span>` : ""}
+    ${p.words ? `<span class="adm-item-words">${p.words} 字</span>` : ""}
+  </div>
 </div>
 `).join("");
 
@@ -2204,7 +2479,7 @@ ${codeBlockJS()}
 var covPvEl=document.getElementById("covPv");
 covPvEl.onerror=function(){this.style.display="none";this.src="";};
 
-function esc(s){if(typeof s!=="string")return"";return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;");}
+${escapeClientJS()}
 
 function up(){
   if(window.marked && window.DOMPurify){
@@ -2229,6 +2504,7 @@ editor.addEventListener("input",function(){
   clearTimeout(pt);
   pt=setTimeout(up,120);
   saveDraft();
+  setDirty(true);
 });
 editor.addEventListener("scroll",function(){
   var r=editor.scrollTop/(editor.scrollHeight-editor.clientHeight||1);
@@ -2302,9 +2578,9 @@ editor.addEventListener("keydown",function(e){
 function setMode(m){
   document.body.classList.remove("mode-edit","mode-split","mode-preview");
   document.body.classList.add(m);
-  document.querySelectorAll(".vm").forEach(function(b){b.classList.toggle("on",b.dataset.m===m);});
+  document.querySelectorAll(".adm-vm").forEach(function(b){b.classList.toggle("on",b.dataset.m===m);});
 }
-document.querySelectorAll(".vm").forEach(function(b){
+document.querySelectorAll(".adm-vm").forEach(function(b){
   b.addEventListener("click",function(){setMode(b.dataset.m);});
 });
 var draftTimer=null;
@@ -2329,7 +2605,9 @@ function saveDraft(){
   },1500);
 }
 function loadDraft(){
-  var d=localStorage.getItem("hbb-draft");
+  // localStorage 在无痕模式/禁用存储时读取会抛异常，必须包起来
+  var d="";
+  try{ d=localStorage.getItem("hbb-draft")||""; }catch(e){ return; }
   if(!d) return;
   try{
     var o=JSON.parse(d);
@@ -2377,6 +2655,11 @@ async function uploadFile(file){
 async function uploadWithFeedback(file){
   var marker="up-"+Date.now();
   ins("![","](/media/"+marker+")","图片");
+  // 用正则按 marker 精确摘除占位，不能假定占位文字一定是"图片"（用户可能先选中了文字）
+  function dropPlaceholder(){
+    editor.value=editor.value.replace(new RegExp("!\\[[^\\]]*\\]\\(/media/"+marker+"\\)"),"");
+    editor.dispatchEvent(new Event("input"));
+  }
   try{
     var d=await uploadFile(file);
     if(d.success){
@@ -2384,13 +2667,11 @@ async function uploadWithFeedback(file){
       editor.dispatchEvent(new Event("input"));
       toast("图片已上传","ok");
     } else {
-      editor.value=editor.value.replace("![图片](/media/"+marker+")","");
-      editor.dispatchEvent(new Event("input"));
+      dropPlaceholder();
       toast(d.error||"上传失败","err");
     }
   }catch(err){
-    editor.value=editor.value.replace("![图片](/media/"+marker+")","");
-    editor.dispatchEvent(new Event("input"));
+    dropPlaceholder();
     toast("上传失败","err");
   }
 }
@@ -2444,11 +2725,31 @@ document.getElementById("f-cover").addEventListener("input",function(){
 });
 document.getElementById("postFilter").addEventListener("input",function(e){
   var kw=e.target.value.toLowerCase();
-  document.querySelectorAll(".di").forEach(function(el){
+  document.querySelectorAll(".adm-item").forEach(function(el){
     el.style.display=el.textContent.toLowerCase().indexOf(kw)>-1?"":"none";
   });
 });
+// 未保存状态：状态栏实时提示，并在离开页面前拦截，避免辛苦写的内容被关掉
+var dirty=false;
+function setDirty(v){
+  dirty=!!v;
+  var el=document.getElementById("saveState");
+  if(el){
+    el.textContent = dirty ? "● 未保存" : "✓ 已保存";
+    el.className = "adm-save-state" + (dirty ? " is-dirty" : "");
+  }
+}
+["f-title","f-slug","f-cat","f-tags","f-date","f-summary","f-cover"].forEach(function(id){
+  var el=document.getElementById(id);
+  if(el) el.addEventListener("input",function(){ setDirty(true); });
+});
+window.addEventListener("beforeunload",function(e){
+  if(!dirty) return;
+  e.preventDefault();
+  e.returnValue="";
+});
 function newPost(){
+  setDirty(false);
   cur="";
   document.getElementById("f-title").value="";
   document.getElementById("f-slug").value="";
@@ -2463,7 +2764,7 @@ function newPost(){
   document.getElementById("delBtn").style.display="none";
   document.getElementById("cmtBtn").style.display="none";
   document.getElementById("viewBtn").style.display="none";
-  document.querySelectorAll(".di").forEach(function(el){el.classList.remove("on");});
+  document.querySelectorAll(".adm-item").forEach(function(el){el.classList.remove("on");});
   try{ localStorage.removeItem("hbb-draft"); }catch(e){}
   up();
 }
@@ -2488,12 +2789,13 @@ async function editPost(slug){
     if(meta&&meta.cover){p.src=meta.cover;p.style.display="block";}
     else p.style.display="none";
     editor.value=data.markdown||"";
+    setDirty(false);
     document.getElementById("delBtn").style.display="inline-flex";
     document.getElementById("cmtBtn").style.display="inline-flex";
     var vb=document.getElementById("viewBtn");
     vb.style.display="inline-flex";
     vb.href="/posts/"+encodeURIComponent(slug);
-    document.querySelectorAll(".di").forEach(function(el){
+    document.querySelectorAll(".adm-item").forEach(function(el){
       el.classList.toggle("on",el.dataset.slug===slug);
     });
     up();
@@ -2583,6 +2885,7 @@ async function doSave(){
     var d=await res.json();
     if(d.success){
       try{ localStorage.removeItem("hbb-draft"); }catch(e){}
+      setDirty(false);
       sb.textContent="✅ 已保存";
       toast("保存成功","ok");
       // 无刷新更新：新文章插入侧栏，已有文章更新标题/日期，操作按钮就地解锁
@@ -2598,19 +2901,22 @@ async function doSave(){
         var meta={slug:sv,title:ti,date:payload.date,category:payload.category,tags:payload.tags,summary:payload.summary,cover:payload.cover};
         posts.unshift(meta);
         var div=document.createElement("div");
-        div.className="di on";
+        div.className="adm-item on";
         div.dataset.slug=sv;
         var h3=document.createElement("h3");h3.textContent=ti;
-        var sp=document.createElement("span");sp.textContent="📅 "+(payload.date||"");
-        div.appendChild(h3);div.appendChild(sp);
+        var mdiv=document.createElement("div");mdiv.className="adm-item-meta";
+        var sp=document.createElement("span");sp.className="adm-item-date";sp.textContent="📅 "+(payload.date||"");
+        mdiv.appendChild(sp);
+        div.appendChild(h3);div.appendChild(mdiv);
         document.getElementById("sideList").prepend(div);
       }else{
         var m=posts.find(function(p){return p.slug===cur;});
         if(m){m.title=ti;m.date=payload.date;m.category=payload.category;m.tags=payload.tags;m.summary=payload.summary;m.cover=payload.cover;}
-        document.querySelectorAll(".di").forEach(function(el){
+        document.querySelectorAll(".adm-item").forEach(function(el){
           if(el.dataset.slug===cur){
             el.querySelector("h3").textContent=ti;
-            el.querySelector("span").textContent="📅 "+(payload.date||"");
+            var dEl=el.querySelector(".adm-item-date");
+            if(dEl) dEl.textContent="📅 "+(payload.date||"");
           }
         });
       }
@@ -2628,7 +2934,7 @@ async function doSave(){
 }
 document.getElementById("btnNew").addEventListener("click",newPost);
 document.getElementById("sideList").addEventListener("click",function(e){
-  var it=e.target.closest(".di");
+  var it=e.target.closest(".adm-item");
   if(it&&it.dataset.slug) editPost(it.dataset.slug);
 });
 document.getElementById("saveBtn").addEventListener("click",doSave);
@@ -2704,36 +3010,36 @@ up();
   <style>${adminCSS()}</style>
 </head>
 <body class="mode-split">
-  <aside class="side">
-    <div class="side-hd">
+  <aside class="adm-side">
+    <div class="adm-side-hd">
       <h1>⚡ 控制台</h1>
-      <div class="acts">
+      <div class="adm-acts">
         <a class="theme-btn" href="/" target="_blank" rel="noopener">首页</a>
         <button class="theme-btn" id="themeToggle" aria-label="主题">🌙</button>
         <button id="logoutBtn">登出</button>
       </div>
     </div>
-    <div class="side-btns">
+    <div class="adm-side-btns">
       <button class="btn btn-p" id="btnNew">📝 写新文章</button>
       <div class="btn-row">
         <button class="btn btn-g" id="btnCC">🧹 CDN</button>
         <button class="btn btn-g" id="btnRI">🔄 索引</button>
       </div>
     </div>
-    <input type="text" id="postFilter" class="pfilter" placeholder="🔍 过滤文章...">
+    <input type="text" id="postFilter" class="adm-filter" placeholder="🔍 过滤文章...">
     <div style="padding:8px 18px 0;font-size:.7rem;color:var(--text-muted)">共 ${posts.length} 篇</div>
-    <div class="slist" id="sideList">${si}</div>
+    <div class="adm-list" id="sideList">${si}</div>
   </aside>
 
-  <main class="main">
-    <div class="tb" id="tb">
+  <main class="adm-main">
+    <div class="adm-toolbar" id="tb">
       <button data-a="bold" title="Ctrl+B">B</button>
       <button data-a="italic" title="Ctrl+I"><i>I</i></button>
       <button data-a="strike" title="删除线"><s>S</s></button>
-      <span class="sep"></span>
+      <span class="adm-sep"></span>
       <button data-a="h2">H2</button>
       <button data-a="h3">H3</button>
-      <span class="sep"></span>
+      <span class="adm-sep"></span>
       <button data-a="link" title="Ctrl+K">🔗</button>
       <button data-a="img">🖼️</button>
       <button data-a="code" title="Ctrl+Shift+K">⌨️</button>
@@ -2744,51 +3050,53 @@ up();
       <button data-a="task">☑</button>
       <button data-a="hr">—</button>
       <button data-a="table">▦</button>
-      <span class="sep"></span>
+      <span class="adm-sep"></span>
       <button id="btnUp" title="上传图片">📤</button>
       <input type="file" id="fileIn" accept="image/*" style="display:none">
-      <span class="sep"></span>
-      <button class="vm" data-m="mode-edit" title="纯编辑">✏️</button>
-      <button class="vm on" data-m="mode-split" title="分栏">📖</button>
-      <button class="vm" data-m="mode-preview" title="纯预览">👁️</button>
+      <span class="adm-sep"></span>
+      <button class="adm-vm" data-m="mode-edit" title="纯编辑">✏️</button>
+      <button class="adm-vm on" data-m="mode-split" title="分栏">📖</button>
+      <button class="adm-vm" data-m="mode-preview" title="纯预览">👁️</button>
     </div>
 
-    <div class="meta">
+    <div class="adm-meta">
       <div><label>标题 *</label><input id="f-title"></div>
       <div><label>别名（URL） *</label><input id="f-slug" placeholder="支持中文、字母、数字、横线"></div>
       <div><label>分类</label><input id="f-cat"></div>
       <div><label>日期</label><input type="date" id="f-date"></div>
     </div>
 
-    <div class="mfull"><label>标签（逗号分隔）</label><input id="f-tags"></div>
-    <div class="mfull"><label>摘要</label><textarea id="f-summary" rows="2"></textarea></div>
-    <div class="mfull">
+    <div class="adm-field"><label>标签（逗号分隔）</label><input id="f-tags"></div>
+    <div class="adm-field"><label>摘要</label><textarea id="f-summary" rows="2"></textarea></div>
+    <div class="adm-field">
       <label>封面图</label>
-      <div class="crow">
+      <div class="adm-row">
         <input id="f-cover" placeholder="/media/xxx.webp">
         <button class="btn btn-g" id="btnCov" type="button">📷</button>
         <input type="file" id="covIn" accept="image/*" style="display:none">
       </div>
-      <img id="covPv" class="cpv" alt="">
+      <img id="covPv" class="adm-cover" alt="">
     </div>
 
-    <div class="panes">
-      <div class="pane">
-        <div class="ph">✏️ Markdown <span style="float:right;font-weight:500;text-transform:none">拖拽图片可直接上传</span></div>
+    <div class="adm-panes">
+      <div class="adm-pane">
+        <div class="adm-pane-hd">✏️ Markdown <span style="float:right;font-weight:500;text-transform:none">拖拽图片可直接上传</span></div>
         <textarea id="md" placeholder="输入 Markdown...（Ctrl+S 保存）"></textarea>
       </div>
-      <div class="pane">
-        <div class="ph">👁️ 预览</div>
+      <div class="adm-pane">
+        <div class="adm-pane-hd">👁️ 预览</div>
         <div id="pv" class="post-body"></div>
       </div>
     </div>
 
-    <div class="status">
+    <div class="adm-status">
       <span id="sL">字数: 0 | 行数: 0</span>
+      <span id="saveState" class="adm-save-state">✓ 已保存</span>
+      <span class="adm-kbd">Ctrl+S 保存 · Ctrl+B 粗体 · Ctrl+K 链接 · Ctrl+Shift+K 代码块</span>
       <span id="sR">Ln 1, Col 1</span>
     </div>
 
-    <div class="ft">
+    <div class="adm-bar">
       <button class="btn btn-d" id="delBtn" style="display:none">❌ 删除</button>
       <button class="btn btn-g" id="cmtBtn" style="display:none;margin-left:8px">💬 管理评论 (<span id="cmtCnt">0</span>)</button>
       <a class="btn btn-g" id="viewBtn" style="display:none;margin-left:8px" target="_blank" rel="noopener">👁️ 查看</a>
