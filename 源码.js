@@ -337,7 +337,7 @@ body,.nav,.side-card,.post-card,.post-nav-item,.comment-form,.comment-item,.foot
 .content{flex:1;min-width:0;max-width:var(--content-width)}
 .sidebar{width:var(--sidebar-width);flex-shrink:0}
 @media(max-width:1200px){.layout{padding:28px 18px 48px;gap:24px}}
-@media(max-width:960px){.layout{flex-direction:column-reverse}.sidebar{width:100%}.content{max-width:100%}}
+@media(max-width:960px){.layout{flex-direction:column}.sidebar{width:100%}.content{max-width:100%}}
 @media(max-width:640px){
   .layout{padding:22px 14px 44px;gap:18px}
   .nav-inner{padding:0 14px;height:56px}
@@ -826,6 +826,94 @@ function safeJsonParse(text, fallback) {
   try { const data = JSON.parse(text); return data ?? fallback; } catch { return fallback; }
 }
 
+function indexUnavailableResponse() {
+  return new Response("内容暂时不可用，请稍后重试", {
+    status: 503,
+    headers: noStoreHeaders({ "Content-Type": "text/plain; charset=utf-8" })
+  });
+}
+
+let _blogDbReady = null;
+async function ensureBlogDatabase(env) {
+  if (!env.BLOG_DB) return false;
+  if (!_blogDbReady) {
+    _blogDbReady = env.BLOG_DB.batch([
+      env.BLOG_DB.prepare("CREATE TABLE IF NOT EXISTS blog_comments (slug TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, content TEXT NOT NULL, date TEXT NOT NULL, parent_id TEXT NOT NULL DEFAULT '', PRIMARY KEY (slug, id))"),
+      env.BLOG_DB.prepare("CREATE INDEX IF NOT EXISTS blog_comments_slug_date ON blog_comments (slug, date, id)"),
+      env.BLOG_DB.prepare("CREATE TABLE IF NOT EXISTS blog_rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL)")
+    ]).then(() => true).catch(e => {
+      _blogDbReady = null;
+      throw e;
+    });
+  }
+  return _blogDbReady;
+}
+
+// D1 提供原子计数；未配置 BLOG_DB 时兼容旧 KV 限流。
+async function consumeRateLimit(env, key, max, windowSeconds, lockSeconds = windowSeconds) {
+  if (!env.BLOG_DB) {
+    let count = parseInt((await safeKVGet(env.BLOG_KV, key)) || "0", 10);
+    if (!Number.isFinite(count)) count = 0;
+    if (count >= max) return { allowed: false, count };
+    const next = count + 1;
+    await env.BLOG_KV.put(key, String(next), { expirationTtl: next >= max ? lockSeconds : windowSeconds });
+    return { allowed: true, count: next };
+  }
+
+  await ensureBlogDatabase(env);
+  const now = Math.floor(Date.now() / 1000);
+  const sql = "INSERT INTO blog_rate_limits (key, count, expires_at) VALUES (?, 1, ?) " +
+    "ON CONFLICT(key) DO UPDATE SET " +
+    "count = CASE WHEN blog_rate_limits.expires_at <= ? THEN 1 ELSE blog_rate_limits.count + 1 END, " +
+    "expires_at = CASE WHEN blog_rate_limits.expires_at <= ? THEN ? " +
+    "WHEN blog_rate_limits.count + 1 >= ? AND blog_rate_limits.expires_at < ? THEN ? " +
+    "ELSE blog_rate_limits.expires_at END RETURNING count, expires_at";
+  const row = await env.BLOG_DB.prepare(sql)
+    .bind(key, now + windowSeconds, now, now, now + windowSeconds, max, now + lockSeconds, now + lockSeconds)
+    .first();
+  if (!row) throw new Error("Rate limit counter unavailable");
+  if (Math.random() < 0.01) {
+    await env.BLOG_DB.prepare("DELETE FROM blog_rate_limits WHERE expires_at <= ?").bind(now).run();
+  }
+  return { allowed: row.count <= max, count: row.count };
+}
+
+async function clearRateLimit(env, key) {
+  if (env.BLOG_DB) {
+    await ensureBlogDatabase(env);
+    await env.BLOG_DB.prepare("DELETE FROM blog_rate_limits WHERE key = ?").bind(key).run();
+    return;
+  }
+  await env.BLOG_KV.delete(key);
+}
+
+async function readCommentData(env, slug) {
+  let raw;
+  try { raw = await env.BLOG_KV.get("comments:" + slug); }
+  catch { throw new Error("comments KV unavailable"); }
+  let legacy = [];
+  if (raw !== null) {
+    const parsed = safeJsonParse(raw, null);
+    if (!Array.isArray(parsed)) throw new Error("comments data corrupted");
+    legacy = normalizeComments(parsed);
+  }
+
+  if (!env.BLOG_DB) return { legacy, comments: legacy };
+  await ensureBlogDatabase(env);
+  const result = await env.BLOG_DB.prepare(
+    "SELECT id, name, content, date, parent_id AS parentId FROM blog_comments WHERE slug = ? ORDER BY date, id"
+  ).bind(slug).all();
+  const stored = Array.isArray(result.results) ? result.results : [];
+  const byId = new Map();
+  for (const comment of [...legacy, ...stored]) {
+    if (comment && comment.id) byId.set(String(comment.id), comment);
+  }
+  const comments = Array.from(byId.values()).sort((a, b) =>
+    String(a.date || "").localeCompare(String(b.date || "")) || String(a.id).localeCompare(String(b.id))
+  );
+  return { legacy, comments: normalizeComments(comments) };
+}
+
 // 审计日志：记录管理员重要操作，key 为 audit:时间戳:随机串，TTL 30 天
 // 读取方式：KV 控制台 list prefix "audit:"，或后续扩展后台查看页
 async function auditLog(env, action, detail) {
@@ -1070,11 +1158,14 @@ function invalidateSearchIndex(env) {
 }
 
 async function buildSearchIndex(env) {
-  const idx = (await getPostIndex(env)) || [];
+  const idx = await getPostIndex(env);
+  if (idx === null) throw new Error("post index unavailable; search index was not changed");
   const out = [];
   const backfill = new Map();
   for (const p of idx) {
-    const md = await safeKVGet(env.BLOG_KV, "post:" + p.slug);
+    let md;
+    try { md = await env.BLOG_KV.get("post:" + p.slug); }
+    catch (e) { throw new Error("post read failed; search index was not changed: " + e.message); }
     if (md === null) continue;
     out.push({
       slug: p.slug,
@@ -1086,11 +1177,15 @@ async function buildSearchIndex(env) {
     if (!p.words) backfill.set(p.slug, getWordCount(md));
   }
   try { await env.BLOG_KV.put(SEARCH_INDEX_KEY, JSON.stringify(out)); }
-  catch (e) { console.error("search_index_put_error:", e.message); }
+  catch (e) {
+    console.error("search_index_put_error:", e.message);
+    throw e;
+  }
   if (backfill.size) {
     try {
       // 写完前重读一次索引，尽量缩小与并发保存之间的竞态窗口
-      const fresh = (await getPostIndex(env)) || [];
+      const fresh = await getPostIndex(env);
+      if (fresh === null) throw new Error("post index unavailable during word-count backfill");
       let changed = false;
       for (const p of fresh) {
         if (!p.words && backfill.has(p.slug)) { p.words = backfill.get(p.slug); changed = true; }
@@ -1260,7 +1355,8 @@ async function handleRSS(env, origin) {
 
 // 归档页：按 年-月 分组展示全部文章
 async function handleArchive(env, nonce) {
-  const posts = (await getPostIndex(env)) || [];
+  const posts = await getPostIndex(env);
+  if (posts === null) return indexUnavailableResponse();
   const groups = {};
   posts.forEach(p => {
     const ym = (p.date || "").slice(0, 7) || "未注明日期";
@@ -1310,7 +1406,8 @@ async function handleArchive(env, nonce) {
 
 // 标签云：字体大小按文章数加权
 async function handleTagsPage(env, nonce) {
-  const posts = (await getPostIndex(env)) || [];
+  const posts = await getPostIndex(env);
+  if (posts === null) return indexUnavailableResponse();
   const counts = {};
   posts.forEach(p => { if (Array.isArray(p.tags)) p.tags.forEach(t => { counts[t] = (counts[t] || 0) + 1; }); });
   const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
@@ -1359,19 +1456,16 @@ async function handleTagsPage(env, nonce) {
 async function handleSearch(req, env, url) {
   const S = CONFIG.search;
   try {
-    // 每次检索都要读一次索引大值，必须限流，否则可被循环请求打穿 KV 日读额度
+    // 先计数，避免超限请求继续读取全文索引；D1 模式使用原子 UPSERT。
     const ip = (req && req.headers.get("CF-Connecting-IP")) || "local";
-    const rk = "rate:search:" + ip;
-    let at = parseInt((await safeKVGet(env.BLOG_KV, rk)) || "0", 10);
-    if (!Number.isFinite(at)) at = 0;
-    if (at >= S.rateLimitPerIP) {
-      return jsonResponse({ error: "检索过于频繁" }, 429, noStoreHeaders());
-    }
+    const rate = await consumeRateLimit(env, "rate:search:" + ip, S.rateLimitPerIP, S.rateLimitTTL);
+    if (!rate.allowed) return jsonResponse({ error: "检索过于频繁" }, 429, noStoreHeaders());
 
     const kw = (url.searchParams.get("q") || "").toLowerCase().trim().slice(0, 100);
     let limit = parseInt(url.searchParams.get("limit")) || S.maxResults;
     limit = Math.max(1, Math.min(limit, 50));
-    const idx = (await getPostIndex(env)) || [];
+    const idx = await getPostIndex(env);
+    if (idx === null) return jsonResponse({ error: "索引暂时不可用" }, 503, noStoreHeaders());
 
     let matched;
     if (!kw) {
@@ -1401,7 +1495,6 @@ async function handleSearch(req, env, url) {
       matched = scored.slice(0, limit);
     }
 
-    await env.BLOG_KV.put(rk, String(at + 1), { expirationTtl: S.rateLimitTTL });
     const results = matched.map(x => ({
       slug: x.p.slug, title: x.p.title, date: x.p.date, category: x.p.category,
       summary: x.p.summary, cover: x.p.cover, tags: x.p.tags,
@@ -1417,72 +1510,81 @@ async function handleSearch(req, env, url) {
 async function handleGetComments(env, url) {
   const s = url.searchParams.get("slug");
   if (!s || !isValidSlug(s)) return jsonResponse({ error: "Invalid slug" }, 400, privateNoCacheHeaders());
-  const postExists = await safeKVGet(env.BLOG_KV, "post:" + s);
+  let postExists;
+  try { postExists = await env.BLOG_KV.get("post:" + s); }
+  catch { return jsonResponse({ error: "评论暂时不可用，请稍后重试" }, 503, noStoreHeaders()); }
   if (!postExists) return jsonResponse({ comments: [], count: 0 }, 200, privateNoCacheHeaders());
-  const r = await safeKVGet(env.BLOG_KV, "comments:" + s);
-  let c = r ? safeJsonParse(r, []) : [];
-  const cleanComments = normalizeComments(c);
-  return jsonResponse({ comments: cleanComments, count: cleanComments.length }, 200, privateNoCacheHeaders());
+  try {
+    const data = await readCommentData(env, s);
+    return jsonResponse({ comments: data.comments, count: data.comments.length }, 200, privateNoCacheHeaders());
+  } catch (e) {
+    console.error("get_comments_error:", s, e.message);
+    const corrupted = e.message === "comments data corrupted";
+    return jsonResponse({ error: corrupted ? "评论数据损坏，请联系管理员处理" : "评论暂时不可用，请稍后重试" },
+      corrupted ? 500 : 503, noStoreHeaders());
+  }
 }
 
 async function handlePostComment(req, env) {
   try {
     const cl = parseInt(req.headers.get("content-length") || "0", 10);
     if (cl > CONFIG.limits.commentPayloadMaxBytes) return jsonResponse({ error: "Payload too large" }, 413, noStoreHeaders());
-    const ip = req.headers.get("CF-Connecting-IP") || "local";
-    const rk = "rate:comment:" + ip;
-    let at = parseInt((await safeKVGet(env.BLOG_KV, rk)) || "0", 10);
-    if (!Number.isFinite(at)) at = 0;
-    if (at >= CONFIG.comments.rateLimitPerIP) return jsonResponse({ error: "评论过于频繁" }, 429, noStoreHeaders());
     let body;
     try { body = await req.json(); }
-    catch {
-      await env.BLOG_KV.put(rk, String(at + 1), { expirationTtl: CONFIG.comments.rateLimitTTL });
-      return jsonResponse({ error: "Invalid JSON" }, 400, noStoreHeaders());
-    }
+    catch { return jsonResponse({ error: "Invalid JSON" }, 400, noStoreHeaders()); }
     const { slug, name, content, honeypot, parentId } = body || {};
     if (honeypot) return jsonResponse({ success: true }, 200, noStoreHeaders());
     if (!slug || !isValidSlug(slug)) return jsonResponse({ error: "Invalid slug" }, 400, noStoreHeaders());
-    const postExists = await safeKVGet(env.BLOG_KV, "post:" + slug);
+    let postExists;
+    try { postExists = await env.BLOG_KV.get("post:" + slug); }
+    catch { return jsonResponse({ error: "评论暂时不可用，请稍后重试" }, 503, noStoreHeaders()); }
     if (!postExists) return jsonResponse({ error: "Post not found" }, 404, noStoreHeaders());
     if (!name || typeof name !== "string" || !name.trim()) return jsonResponse({ error: "昵称不能为空" }, 400, noStoreHeaders());
     if (!content || typeof content !== "string" || !content.trim()) return jsonResponse({ error: "内容不能为空" }, 400, noStoreHeaders());
-    // 关键词黑名单（昵称+内容）
+
     const bl = Array.isArray(CONFIG.comments.blacklist) ? CONFIG.comments.blacklist : [];
-    const merged = (String(name) + " " + String(content)).toLowerCase();
+    const merged = (name + " " + content).toLowerCase();
     if (bl.some(kw => kw && merged.includes(String(kw).toLowerCase()))) {
       return jsonResponse({ error: "评论包含受限词汇" }, 400, noStoreHeaders());
     }
+
+    const ip = req.headers.get("CF-Connecting-IP") || "local";
+    const rate = await consumeRateLimit(env, "rate:comment:" + ip, CONFIG.comments.rateLimitPerIP, CONFIG.comments.rateLimitTTL);
+    if (!rate.allowed) return jsonResponse({ error: "评论过于频繁" }, 429, noStoreHeaders());
+
     const sn = truncateToBytes(name.trim(), CONFIG.comments.maxNameLength * 3);
     const sc = truncateToBytes(content.trim(), CONFIG.comments.maxContentLength * 3);
-    const raw = await safeKVGet(env.BLOG_KV, "comments:" + slug);
-    let cs = [];
-    if (raw !== null) {
-      try {
-        cs = JSON.parse(raw);
-        if (!Array.isArray(cs)) throw new Error("comments corrupted");
-      } catch (e) {
-        console.error("comments_data_corrupted:", slug, e.message);
-        return jsonResponse({ error: "评论数据损坏，请联系管理员处理" }, 500, noStoreHeaders());
-      }
-    }
-    cs = normalizeComments(cs);
+    const data = await readCommentData(env, slug);
+    const cs = data.comments;
     if (cs.length >= CONFIG.comments.maxPerPost) return jsonResponse({ error: "评论已达上限" }, 400, noStoreHeaders());
-    // 校验并解析父评论：不存在则视为顶层；深度最多 3 层，超出则向上一层压平
+
     let pid = "";
     if (parentId && typeof parentId === "string") {
       const byId = new Map(cs.map(c => [c.id, c]));
-      let parent = byId.get(parentId);
+      const parent = byId.get(parentId);
       if (parent) {
         let depth = 1, cur = parent;
         while (cur.parentId && byId.has(cur.parentId) && depth < 10) { cur = byId.get(cur.parentId); depth++; }
-        // depth 为父评论所在层级（顶层=1）。父在第 3 层时，挂到父的父级上，保持最多 3 层
         pid = depth >= 3 ? (parent.parentId || "") : parent.id;
       }
     }
-    cs.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: sn, content: sc, date: new Date().toISOString(), parentId: pid });
-    await env.BLOG_KV.put("comments:" + slug, JSON.stringify(cs));
-    await env.BLOG_KV.put(rk, String(at + 1), { expirationTtl: CONFIG.comments.rateLimitTTL });
+    const comment = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name: sn, content: sc, date: new Date().toISOString(), parentId: pid
+    };
+
+    if (env.BLOG_DB) {
+      await ensureBlogDatabase(env);
+      const remaining = Math.max(0, CONFIG.comments.maxPerPost - data.legacy.length);
+      const inserted = await env.BLOG_DB.prepare(
+        "INSERT INTO blog_comments (slug, id, name, content, date, parent_id) " +
+        "SELECT ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM blog_comments WHERE slug = ?) < ? RETURNING id"
+      ).bind(slug, comment.id, comment.name, comment.content, comment.date, comment.parentId, slug, remaining).first();
+      if (!inserted) return jsonResponse({ error: "评论已达上限" }, 400, noStoreHeaders());
+    } else {
+      cs.push(comment);
+      await env.BLOG_KV.put("comments:" + slug, JSON.stringify(cs));
+    }
     return jsonResponse({ success: true }, 200, noStoreHeaders());
   } catch (e) {
     console.error("comment_error:", e.message);
@@ -1493,32 +1595,26 @@ async function handlePostComment(req, env) {
 async function handleAdminLogin(req, env, ctx) {
   try {
     const cl = parseInt(req.headers.get("content-length") || "0", 10);
-    if (cl > CONFIG.limits.loginPayloadMaxBytes) return jsonResponse({ error: "Payload too large" }, 413, { "Cache-Control": "no-store" });
+    if (cl > CONFIG.limits.loginPayloadMaxBytes) return jsonResponse({ error: "Payload too large" }, 413, noStoreHeaders());
     const ip = req.headers.get("CF-Connecting-IP") || "local";
     const rk = "rate:login:" + ip;
-    let at = parseInt((await safeKVGet(env.BLOG_KV, rk)) || "0", 10);
-    if (!Number.isFinite(at)) at = 0;
-    // 达到失败上限：刷新锁定 TTL，固定锁 10 分钟（防止逐次试探绕过）
-    if (at >= CONFIG.loginGuard.maxFails) {
-      await env.BLOG_KV.put(rk, String(at), { expirationTtl: CONFIG.loginGuard.lockTTL });
-      return jsonResponse({ error: "失败次数过多，已锁定 10 分钟" }, 429, { "Cache-Control": "no-store" });
-    }
+    const rate = await consumeRateLimit(env, rk, CONFIG.loginGuard.maxFails, 60, CONFIG.loginGuard.lockTTL);
+    if (!rate.allowed) return jsonResponse({ error: "失败次数过多，已锁定 10 分钟" }, 429, noStoreHeaders());
+
     let body;
     try { body = await req.json(); }
     catch {
-      // 无效 JSON 同样计入失败次数，达到上限即锁 10 分钟
-      const nextAt = at + 1;
-      const lockTtl = nextAt >= CONFIG.loginGuard.maxFails ? CONFIG.loginGuard.lockTTL : 60;
-      await env.BLOG_KV.put(rk, String(nextAt), { expirationTtl: lockTtl });
-      return jsonResponse({ error: "Invalid JSON" }, 400, { "Cache-Control": "no-store" });
+      const locked = rate.count >= CONFIG.loginGuard.maxFails;
+      return jsonResponse({ error: locked ? "失败次数过多，已锁定 10 分钟" : "Invalid JSON" }, locked ? 429 : 400, noStoreHeaders());
     }
     const password = typeof body?.password === "string" ? body.password : "";
     let salt, expectedHash, hmacKey;
     try { ({ salt, expectedHash, hmacKey } = await requireAuthConfig(env)); }
-    catch { return jsonResponse({ error: "Server misconfigured" }, 500, { "Cache-Control": "no-store" }); }
+    catch { return jsonResponse({ error: "Server misconfigured" }, 500, noStoreHeaders()); }
+
     const passwordHash = await hashPassword(password, salt);
     if (timingSafeEqual(passwordHash, expectedHash)) {
-      await env.BLOG_KV.delete(rk);
+      await clearRateLimit(env, rk);
       const tok = await generateToken("admin", hmacKey);
       ctx && ctx.waitUntil(auditLog(env, "login", "ip=" + ip));
       const h = new Headers();
@@ -1527,14 +1623,11 @@ async function handleAdminLogin(req, env, ctx) {
       h.set("Set-Cookie", "admin_token=" + tok + "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=86400");
       return new Response(JSON.stringify({ success: true }), { headers: h });
     }
-    // 失败计数 +1；达到上限时直接写入锁定时长
-    const next = at + 1;
-    const ttl = next >= CONFIG.loginGuard.maxFails ? CONFIG.loginGuard.lockTTL : 60;
-    await env.BLOG_KV.put(rk, String(next), { expirationTtl: ttl });
-    return jsonResponse({ error: next >= CONFIG.loginGuard.maxFails ? "失败次数过多，已锁定 10 分钟" : "密码错误" }, 401, { "Cache-Control": "no-store" });
+    const locked = rate.count >= CONFIG.loginGuard.maxFails;
+    return jsonResponse({ error: locked ? "失败次数过多，已锁定 10 分钟" : "密码错误" }, locked ? 429 : 401, noStoreHeaders());
   } catch (e) {
     console.error("login_error:", e.message);
-    return jsonResponse({ error: "Internal Server Error" }, 500, { "Cache-Control": "no-store" });
+    return jsonResponse({ error: "Internal Server Error" }, 500, noStoreHeaders());
   }
 }
 
@@ -1618,14 +1711,20 @@ async function handleSavePost(req, env, ctx) {
     idx = idx.filter(p => p.slug !== slug);
     idx.unshift({ slug, ...sm });
     idx = sortIndex(idx);
+    let indexUpdated = true;
     try { await env.BLOG_KV.put("post:list_index", JSON.stringify(idx)); }
     catch (e) {
       console.error("list_index_put_error:", e.message);
-      try { await rebuildPostIndex(env); } catch (e2) { console.error("list_index_rebuild_error:", e2.message); }
+      try { await rebuildPostIndex(env); }
+      catch (e2) {
+        console.error("list_index_rebuild_error:", e2.message);
+        indexUpdated = false;
+      }
     }
     ctx.waitUntil(purgeCache(env, req, slug).catch(e => console.error("Purge:", e.message)));
     ctx.waitUntil(invalidateSearchIndex(env).catch(e => console.error("InvalidateIdx:", e.message)));
     ctx.waitUntil(auditLog(env, "save_post", slug));
+    if (!indexUpdated) return adminJsonResponse({ error: "文章已保存，但列表索引更新失败，请重建索引后确认" }, 503);
     return adminJsonResponse({ success: true });
   } catch (e) {
     console.error("save_post_error:", e.message);
@@ -1641,18 +1740,28 @@ async function handleDeletePost(req, env, ctx) {
     if (!slug || !isValidSlug(slug)) return adminJsonResponse({ error: "Invalid" }, 400);
     let idx = await getPostIndex(env);
     if (idx === null) return adminJsonResponse({ error: "索引服务暂时不可用，防止数据误删，请重试" }, 500);
+    if (env.BLOG_DB) {
+      await ensureBlogDatabase(env);
+      await env.BLOG_DB.prepare("DELETE FROM blog_comments WHERE slug = ?").bind(slug).run();
+    }
     await env.BLOG_KV.delete("post:" + slug);
     await env.BLOG_KV.delete("comments:" + slug);
     await env.BLOG_KV.delete("stat:views:" + slug);
     idx = idx.filter(p => p.slug !== slug);
+    let indexUpdated = true;
     try { await env.BLOG_KV.put("post:list_index", JSON.stringify(idx)); }
     catch (e) {
       console.error("list_index_put_error:", e.message);
-      try { await rebuildPostIndex(env); } catch (e2) { console.error("list_index_rebuild_error:", e2.message); }
+      try { await rebuildPostIndex(env); }
+      catch (e2) {
+        console.error("list_index_rebuild_error:", e2.message);
+        indexUpdated = false;
+      }
     }
     ctx.waitUntil(purgeCache(env, req, slug).catch(e => console.error("Purge:", e.message)));
     ctx.waitUntil(invalidateSearchIndex(env).catch(e => console.error("InvalidateIdx:", e.message)));
     ctx.waitUntil(auditLog(env, "delete_post", slug));
+    if (!indexUpdated) return adminJsonResponse({ error: "文章已删除，但列表索引更新失败，请重建索引后确认" }, 503);
     return adminJsonResponse({ success: true });
   } catch (e) {
     console.error("delete_post_error:", e.message);
@@ -1666,12 +1775,25 @@ async function handleDeleteComment(req, env) {
     try { body = await req.json(); } catch { return adminJsonResponse({ error: "Invalid JSON" }, 400); }
     const { slug, id } = body || {};
     if (!slug || !isValidSlug(slug) || !id) return adminJsonResponse({ error: "Invalid" }, 400);
-    const r = await safeKVGet(env.BLOG_KV, "comments:" + slug);
-    if (!r) return adminJsonResponse({ error: "None" }, 404);
-    let cs = safeJsonParse(r, null);
-    if (!Array.isArray(cs)) return adminJsonResponse({ error: "评论数据异常" }, 500);
-    cs = normalizeComments(cs).filter(c => c.id !== String(id));
-    await env.BLOG_KV.put("comments:" + slug, JSON.stringify(cs));
+
+    let data;
+    try { data = await readCommentData(env, slug); }
+    catch (e) {
+      console.error("delete_comment_read_error:", e.message);
+      const corrupted = e.message === "comments data corrupted";
+      return adminJsonResponse({ error: corrupted ? "评论数据异常" : "评论暂时不可用，请稍后重试" }, corrupted ? 500 : 503);
+    }
+    const commentId = String(id);
+    if (!data.comments.some(c => c.id === commentId)) return adminJsonResponse({ error: "None" }, 404);
+
+    if (env.BLOG_DB) {
+      await ensureBlogDatabase(env);
+      await env.BLOG_DB.prepare("DELETE FROM blog_comments WHERE slug = ? AND id = ?").bind(slug, commentId).run();
+    }
+    const remainingLegacy = data.legacy.filter(c => c.id !== commentId);
+    if (remainingLegacy.length !== data.legacy.length) {
+      await env.BLOG_KV.put("comments:" + slug, JSON.stringify(remainingLegacy));
+    }
     return adminJsonResponse({ success: true });
   } catch (e) {
     console.error("delete_comment_error:", e.message);
@@ -1833,7 +1955,8 @@ if(mq.addEventListener){
 }
 
 async function handleHome(env, params, nonce) {
-  const posts = (await getPostIndex(env)) || [];
+  const posts = await getPostIndex(env);
+  if (posts === null) return indexUnavailableResponse();
   const fc = params.get("category");
   const ft = params.get("tag");
   let filtered = posts;
@@ -2033,10 +2156,15 @@ ${darkModeScript()}
 }
 
 async function handlePostDetail(slug, env, ctx, nonce, url) {
-  const pc = await safeKVGet(env.BLOG_KV, "post:" + slug);
-  if (!pc) return new Response("Not Found", { status: 404, headers: noStoreHeaders({ "Content-Type": "text/plain; charset=utf-8" }) });
+  let pc;
+  try { pc = await env.BLOG_KV.get("post:" + slug); }
+  catch {
+    return new Response("文章暂时不可用，请稍后重试", { status: 503, headers: noStoreHeaders({ "Content-Type": "text/plain; charset=utf-8" }) });
+  }
+  if (pc === null) return new Response("Not Found", { status: 404, headers: noStoreHeaders({ "Content-Type": "text/plain; charset=utf-8" }) });
 
-  const posts = (await getPostIndex(env)) || [];
+  const posts = await getPostIndex(env);
+  if (posts === null) return indexUnavailableResponse();
   const meta = posts.find(p => p.slug === slug) || { title: "文章", summary: "" };
   const idx = posts.findIndex(p => p.slug === slug);
   const prev = idx !== -1 && idx < posts.length - 1 ? posts[idx + 1] : null;
@@ -2058,8 +2186,8 @@ async function handlePostDetail(slug, env, ctx, nonce, url) {
     })());
   }
 
-  const wc = getWordCount(pc);
-  const rt = getReadingTime(pc);
+  const wc = Number.isFinite(meta.words) && meta.words > 0 ? meta.words : getWordCount(pc);
+  const rt = Math.ceil(wc / CONFIG.readingSpeed) + " 分钟";
   const postAbsUrl = url.origin + "/posts/" + encodeURIComponent(slug);
   const safeMetaTags = Array.isArray(meta.tags) ? meta.tags : [];
   const th = safeMetaTags.length
