@@ -30,26 +30,24 @@ jobs:
           set +e
           tr -d '\n\r' < .github/deep-audit.patch.gz.b64 | base64 -d | gzip -d > .github/deep-audit.patch
           restore_status=$?
-          git apply --check --ignore-whitespace .github/deep-audit.patch > .github/deep-audit-error.txt 2>&1
-          apply_status=$?
-          {
-            echo "restore_status=${restore_status}"
-            echo "apply_status=${apply_status}"
-            echo "--- patch header ---"
-            head -40 .github/deep-audit.patch
-          } >> .github/deep-audit-error.txt
 
-          if [ "${restore_status}" -ne 0 ] || [ "${apply_status}" -ne 0 ]; then
+          if [ "${restore_status}" -eq 0 ] && git apply --check --ignore-whitespace .github/deep-audit.patch 2> .github/deep-audit-error.txt; then
+            git apply --ignore-whitespace .github/deep-audit.patch
+            apply_status=$?
+          else
+            patch -p1 --forward --batch --fuzz=3 --no-backup-if-mismatch < .github/deep-audit.patch >> .github/deep-audit-error.txt 2>&1
+            apply_status=$?
+          fi
+
+          if [ "${restore_status}" -ne 0 ] || [ "${apply_status}" -ne 0 ] || find . -name '*.rej' -print -quit | grep -q .; then
             gzip -9 -c 源码.js | base64 -w 0 > .github/source.snapshot.gz.b64
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add .github/deep-audit-error.txt .github/source.snapshot.gz.b64
-            git commit -m "debug: capture deep audit source snapshot"
+            git commit -m "debug: capture deep audit patch failure"
             git push
             exit 1
           fi
-
-          git apply --ignore-whitespace .github/deep-audit.patch
 
       - name: Verify source and Modern Web Guidance scan
         shell: bash
