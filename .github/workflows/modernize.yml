@@ -1,0 +1,44 @@
+name: Modernize blog JavaScript
+
+on:
+  push:
+    paths:
+      - .github/modernize.patch
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  modernize:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check and apply modernization patch
+        run: |
+          git apply --check .github/modernize.patch
+          git apply .github/modernize.patch
+
+      - name: Verify syntax and scan
+        run: |
+          node --check 源码.js
+          npx --yes modern-web-guidance@latest legacy-scan 源码.js
+
+      - name: Commit modernized source
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .github/modernize.patch .github/workflows/modernize.yml
+          git add 源码.js
+          git commit -m "Modernize blog JavaScript"
+          git push
