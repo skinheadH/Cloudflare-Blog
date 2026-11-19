@@ -40,10 +40,11 @@ jobs:
           } >> .github/deep-audit-error.txt
 
           if [ "${restore_status}" -ne 0 ] || [ "${apply_status}" -ne 0 ]; then
+            gzip -9 -c 源码.js | base64 -w 0 > .github/source.snapshot.gz.b64
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add .github/deep-audit-error.txt
-            git commit -m "debug: capture deep audit patch failure"
+            git add .github/deep-audit-error.txt .github/source.snapshot.gz.b64
+            git commit -m "debug: capture deep audit source snapshot"
             git push
             exit 1
           fi
@@ -61,7 +62,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git rm .github/deep-audit.patch.gz.b64 .github/deep-audit-trigger .github/deep-audit-error.txt .github/workflows/deep-audit.yml
+          git rm .github/deep-audit.patch.gz.b64 .github/deep-audit-trigger .github/deep-audit-error.txt .github/source.snapshot.gz.b64 .github/workflows/deep-audit.yml
           git add 源码.js
           git commit -m "Deep accessibility and runtime audit"
           git push
