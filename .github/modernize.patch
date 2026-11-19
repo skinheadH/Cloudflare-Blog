@@ -1,0 +1,41 @@
+diff --git a/源码.js b/源码.js
+index d6792cd0098a48c64ef1bb628cc12b982529cf8f..0000000000000000000000000000000000000000 100644
+--- a/源码.js
++++ b/源码.js
+@@ -1281,11 +1281,10 @@ async function handleRSS(env, origin) {
+ // 归档页：按 年-月 分组展示全部文章
+ async function handleArchive(env, nonce) {
+   const posts = (await getPostIndex(env)) || [];
+-  const groups = {};
+-  posts.forEach(p => {
+-    const ym = (p.date || "").slice(0, 7) || "未注明日期";
+-    (groups[ym] = groups[ym] || []).push(p);
+-  });
++  const groups = Object.groupBy(
++    posts,
++    p => (p.date || "").slice(0, 7) || "未注明日期"
++  );
+   const yms = Object.keys(groups).sort().reverse();
+   const body = yms.length ? yms.map(ym => `
+ <div class="side-card" style="margin-bottom:18px">
+@@ -1775,19 +1774,15 @@ async function purgeCache(env, req, slug) {
+   const u = new URL(req.url);
+   if (u.host.endsWith(".workers.dev")) return { success: true, skipped: true };
+   const body = { purge_everything: true };
+-  const c = new AbortController();
+-  const t = setTimeout(() => c.abort(), 5000);
+   try {
+     const r = await fetch("https://api.cloudflare.com/client/v4/zones/" + env.CF_ZONE_ID + "/purge_cache", {
+       method: "POST",
+       headers: { Authorization: "Bearer " + env.CF_PURGE_TOKEN, "Content-Type": "application/json" },
+       body: JSON.stringify(body),
+-      signal: c.signal
++      signal: AbortSignal.timeout(5000)
+     });
+-    clearTimeout(t);
+     return await r.json();
+   } catch (e) {
+-    clearTimeout(t);
+     return { success: false, error: e.message };
+   }
+ }
