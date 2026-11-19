@@ -25,57 +25,7 @@ jobs:
           node-version: 22
 
       - name: Apply modernization
-        run: |
-          node --input-type=module <<'NODE'
-          import fs from "node:fs";
-
-          const path = "源码.js";
-          let source = fs.readFileSync(path, "utf8");
-          const eol = source.includes("\r\n") ? "\r\n" : "\n";
-          const apply = (before, after) => {
-            const from = before.replace(/\n/g, eol);
-            const to = after.replace(/\n/g, eol);
-            if (!source.includes(from)) {
-              console.error("Expected source block was not found");
-              process.exit(1);
-            }
-            source = source.replace(from, to);
-          };
-
-          apply(
-            `  const groups = {};
-          posts.forEach(p => {
-            const ym = (p.date || "").slice(0, 7) || "未注明日期";
-            (groups[ym] = groups[ym] || []).push(p);
-          });`,
-            `  const groups = Object.groupBy(
-            posts,
-            p => (p.date || "").slice(0, 7) || "未注明日期"
-          );`,
-          );
-
-          apply(
-            `  const c = new AbortController();
-          const t = setTimeout(() => c.abort(), 5000);`,
-            "",
-          );
-          apply(
-            `      signal: c.signal`,
-            `      signal: AbortSignal.timeout(5000)`,
-          );
-          apply(
-            `    clearTimeout(t);
-          return await r.json();
-          } catch (e) {
-            clearTimeout(t);
-            return { success: false, error: e.message };`,
-            `    return await r.json();
-          } catch (e) {
-            return { success: false, error: e.message };`,
-          );
-
-          fs.writeFileSync(path, source);
-          NODE
+        run: node .github/modernize.mjs 源码.js
 
       - name: Verify syntax and scan
         run: |
@@ -86,7 +36,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git rm .github/modernize.patch
+          git rm .github/modernize.patch .github/modernize.mjs
           git add 源码.js
           git commit -m "Modernize blog JavaScript"
           git push
