@@ -39,3 +39,5 @@ index d6792cd0098a48c64ef1bb628cc12b982529cf8f..00000000000000000000000000000000
      return { success: false, error: e.message };
    }
  }
+
+<!-- retrigger: content-based transform -->
