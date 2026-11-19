@@ -1,0 +1,372 @@
+--- hunk headers ---
+2:@@ -495,19 +521,19 @@ a{color:var(--accent-soft);text-decoration:none;transition:color .2s ease}
+26:@@ -536,10 +562,11 @@ a{color:var(--accent-soft);text-decoration:none;transition:color .2s ease}
+41:@@ -2433,15 +2527,16 @@ document.getElementById("lf").addEventListener("submit",async function(e){
+60:@@ -2463,18 +2558,19 @@ document.getElementById("lf").addEventListener("submit",async function(e){
+87:@@ -3037,71 +3141,73 @@ up();
+--- remote CSS excerpt ---
+.cmt-reply,.reply-cancel{min-height:24px;padding:3px 0;border:0;background:none;color:var(--text-muted);font:inherit;font-size:.76rem;cursor:pointer}
+.cmt-reply:hover,.reply-cancel:hover{color:var(--accent-soft)}
+.hp-field{position:absolute;left:-9999px;opacity:0;height:0;overflow:hidden}
+.skeleton{background:linear-gradient(90deg,var(--bg-elevated) 25%,var(--bg-card) 50%,var(--bg-elevated) 75%);background-size:200% 100%;animation:shimmer 1.5s infinite;border-radius:8px;}
+@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.sk-title{height:34px;width:70%;margin-bottom:16px}
+.sk-line{height:16px;width:100%;margin-bottom:10px}
+.sk-short{width:40%}
+@media (prefers-reduced-motion: reduce){
+  html{scroll-behavior:auto}
+  .post-card,.post-card-cover,.post-nav-item,.side-tag,.post-tag,.page-btn,.nav-toggle,.toast,.back-top,.read-toggle,.modal,.modal-box,.card{animation:none!important;transition:none!important}
+  .skeleton{animation:none;background:var(--bg-elevated)}
+}
+`;
+  return _baseCSSCache;
+}
+
+let _adminCSSCache = null;
+function adminCSS() {
+  if (_adminCSSCache) return _adminCSSCache;
+  _adminCSSCache = commonCSS() + `
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC",sans-serif;background:var(--bg-page);color:var(--text-primary);height:100vh;overflow:hidden;display:flex;padding:16px;gap:16px;transition:background-color .25s ease,color .25s ease;}
+a{color:var(--accent-soft);text-decoration:none}
+.adm-side{width:280px;background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);display:flex;flex-direction:column;height:calc(100vh - 32px);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);overflow:hidden;}
+.adm-side-hd{padding:16px 18px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;}
+.adm-side-hd h1{font-size:1rem;font-weight:950;letter-spacing:-.03em;background:var(--accent-gradient);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.adm-side-hd .adm-acts{display:flex;gap:8px;align-items:center}
+.adm-side-hd .adm-acts button:not(.theme-btn){background:none;border:none;cursor:pointer;font-size:.72rem;color:#f87171;font-weight:800;}
+.theme-btn,.btn{border-radius:10px;font-weight:800;cursor:pointer;transition:all .2s ease;}
+.theme-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--bg-elevated);border:1px solid var(--border);padding:6px 10px;font-size:.74rem;color:var(--text-secondary);text-decoration:none;}
+.theme-btn:hover{border-color:var(--border-hover);box-shadow:var(--glow);color:var(--text-primary)}
+.adm-side-btns{padding:14px 14px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:8px}
+.btn{padding:9px 13px;border:none;font-size:.8rem;display:inline-flex;align-items:center;justify-content:center;gap:6px;}
+.btn-p{background:var(--accent-gradient);color:var(--accent-contrast)}
+.btn-p:hover{box-shadow:var(--glow);transform:translateY(-1px)}
+.btn-p:disabled{opacity:.6;cursor:not-allowed;transform:none}
+.btn-g{background:var(--bg-elevated);color:var(--text-secondary);border:1px solid var(--border)}
+.btn-g:hover{border-color:var(--border-hover);color:var(--text-primary);box-shadow:var(--glow)}
+.btn-d{background:rgba(248,113,113,0.08);color:#f87171;border:1px solid rgba(248,113,113,0.18)}
+.btn-d:hover{background:rgba(248,113,113,0.14);box-shadow:0 0 0 1px rgba(248,113,113,0.18)}
+.btn-row{display:flex;gap:8px}.btn-row .btn{flex:1}
+.adm-filter{width:calc(100% - 28px);margin:12px 14px 0;padding:9px 12px;border:1px solid var(--border);border-radius:10px;font-size:.8rem;background:var(--bg-elevated);color:var(--text-primary);}
+.adm-filter:focus{outline:none;border-color:var(--border-hover);box-shadow:var(--glow)}
+.adm-list{flex:1;overflow-y:auto;padding:12px 12px}
+.adm-item{position:relative;padding:12px 12px 12px 16px;border-radius:12px;cursor:pointer;margin-bottom:8px;border:1px solid transparent;transition:all .2s ease;background:var(--subtle-bg);}
+.adm-item:hover{border-color:var(--border);transform:translateX(2px)}
+.adm-item.on{background:var(--bg-elevated);border-color:var(--border-hover);box-shadow:var(--glow);}
+.adm-item.on::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:999px;background:var(--accent-gradient);box-shadow:0 0 14px rgba(34,211,238,0.65);}
+.adm-item h3{font-size:.82rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adm-item-meta{display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap}
+.adm-item-date{font-size:.68rem;color:var(--text-muted)}
+.adm-item-words{font-size:.68rem;color:var(--text-muted)}
+.adm-chip{font-size:.62rem;font-weight:800;padding:1px 7px;border-radius:999px;color:var(--accent);background:var(--bg-elevated);border:1px solid var(--border-hover);white-space:nowrap}
+.adm-main{flex:1;display:flex;flex-direction:column;height:calc(100vh - 32px);background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);overflow:hidden;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);}
+.adm-toolbar{padding:8px 16px;border-bottom:1px solid var(--border);display:flex;gap:5px;flex-wrap:nowrap;align-items:center;background:var(--subtle-bg);overflow-x:auto;scrollbar-width:thin}
+.adm-toolbar button{padding:6px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-elevated);color:var(--text-secondary);font-size:.76rem;font-weight:800;cursor:pointer;transition:all .15s ease;}
+.adm-toolbar button:hover{border-color:var(--border-hover);color:var(--text-primary);box-shadow:var(--glow)}
+.adm-toolbar .adm-sep{width:1px;height:18px;background:var(--border);margin:0 6px}
+.adm-toolbar .adm-vm.on{background:var(--accent-gradient);color:var(--accent-contrast);border-color:transparent}
+.adm-meta{padding:12px 16px;border-bottom:1px solid var(--border);display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;background:var(--subtle-bg);}
+.adm-meta label,.adm-field label{display:block;font-size:.68rem;color:var(--text-muted);margin-bottom:4px;font-weight:900;letter-spacing:.06em;text-transform:uppercase}
+.adm-meta input,.adm-field input,.adm-field textarea{width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:10px;font-size:.84rem;background:var(--bg-elevated);color:var(--text-primary);transition:all .2s ease;}
+.adm-meta input:focus,.adm-field input:focus,.adm-field textarea:focus{outline:none;border-color:var(--border-hover);box-shadow:var(--glow);}
+.adm-field{padding:9px 16px;border-bottom:1px solid var(--border);background:var(--subtle-bg)}
+.adm-field textarea{resize:vertical;min-height:46px}
+.adm-row{display:flex;gap:8px;align-items:center}.adm-row input{flex:1}
+.adm-cover{max-height:72px;border-radius:10px;margin-top:8px;display:none;border:1px solid var(--border)}
+.adm-panes{flex:1;display:flex;overflow:hidden}
+.adm-pane{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.adm-pane:first-child{border-right:1px solid var(--border)}
+.adm-pane-hd{padding:9px 16px;font-size:.68rem;font-weight:950;color:var(--text-muted);text-transform:uppercase;letter-spacing:.14em;border-bottom:1px solid var(--border);background:var(--subtle-bg);}
+#md{flex:1;width:100%;padding:20px;border:none;resize:none;font-family:"JetBrains Mono","Fira Code",ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:.88rem;line-height:1.8;background:transparent;color:var(--text-primary);}
+#md:focus{outline:none}
+#pv{flex:1;overflow-y:auto;padding:22px;background:var(--bg-page)}
+.adm-status{padding:8px 16px;border-top:1px solid var(--border);background:var(--subtle-bg);display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:.7rem;color:var(--text-muted);}
+.adm-save-state{flex-shrink:0;padding:2px 9px;border-radius:999px;font-size:.66rem;font-weight:800;color:var(--text-muted);background:var(--bg-elevated);border:1px solid var(--border);transition:all .2s ease;}
+.adm-save-state.is-dirty{color:var(--accent);border-color:var(--border-hover);box-shadow:var(--glow)}
+.adm-kbd{flex:1;text-align:center;font-size:.66rem;color:var(--text-muted);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:860px){.adm-kbd{display:none}}
+.adm-bar{padding:12px 16px;border-top:1px solid var(--border);background:var(--subtle-bg);display:flex;justify-content:space-between;align-items:center;}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;display:none;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);}
+.modal.show{display:flex}
+.modal-box{background:var(--bg-card);border:1px solid var(--border);border-radius:18px;padding:24px;width:90%;max-width:600px;max-height:80vh;display:flex;flex-direction:column;box-shadow:var(--shadow);}
+.modal-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;border-bottom:1px solid var(--border);padding-bottom:12px}
+.modal-hd h2{font-size:1.1rem;font-weight:800}
+.modal-close{background:none;border:none;color:var(--text-muted);font-size:1.2rem;cursor:pointer}
+.modal-bd{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.admin-cmt-item{background:var(--bg-elevated);border:1px solid var(--border);border-radius:12px;padding:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.admin-cmt-info{flex:1;font-size:.85rem}
+.admin-cmt-author{font-weight:700;color:var(--text-primary);margin-bottom:4px}
+.admin-cmt-text{color:var(--text-secondary);white-space:pre-wrap;word-break:break-word;margin-top:4px}
+.admin-cmt-date{font-size:.72rem;color:var(--text-muted)}
+body.mode-edit .adm-pane:last-child{display:none}
+body.mode-edit .adm-pane:first-child{border-right:none}
+body.mode-preview .adm-pane:first-child{display:none}
+@media(max-width:860px){
+  body{height:auto;min-height:100vh;overflow:auto;flex-direction:column}
+  .adm-side{width:100%;height:auto;max-height:42vh}
+  .adm-main{height:auto;min-height:820px}
+  .adm-panes{flex-direction:column}
+--- remote login excerpt ---
+  <meta property="og:title" content="${escapeHtml(meta.title)}">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="${escapeHtml(postAbsUrl)}">
+  <meta property="og:description" content="${escapeHtml(meta.summary || "")}">
+  ${meta.cover ? `<meta property="og:image" content="${escapeHtml(url.origin + meta.cover)}">` : ""}
+  <meta name="twitter:card" content="summary">
+  <script type="application/ld+json" nonce="${nonce}">${safeJsonForScript(jsonLd)}</script>
+  ${preconnectTags()}
+  <script nonce="${nonce}">${themeInitScript()}</script>
+  <script nonce="${nonce}">${markdownLoaderJS()}</script>
+  <style>${baseCSS()}
+    @media(max-width:960px){.toc-wrap{display:none}}
+    /* 正文卡片化：与 .post-card/.side-card/.comment-form 同一套表面 token，
+       避免 body::before/::after 的网格与光晕直接透到正文文字下 */
+    .content{background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow);padding:26px 28px;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+    @media(max-width:640px){.content{padding:20px 16px}}
+  </style>
+</head>
+<body>
+  ${skipLink()}
+  <div class="reading-progress" id="rp"></div>
+  ${renderNav()}
+  <div class="layout">
+    <main class="content" id="main-content" tabindex="-1">
+      ${bc}
+      <header class="post-header">
+        <h1 class="post-title">${escapeHtml(meta.title)}</h1>
+        <div class="post-meta">
+          <span>📅 ${escapeHtml(meta.date || "")}</span>
+          ${meta.category ? `<span>📂 ${escapeHtml(meta.category)}</span>` : ""}
+          <span>📝 ${wc} 字</span>
+          <span>⏱️ ${rt}</span>
+          <span>👁️ ${views}</span>
+        </div>
+      </header>
+      <noscript><div class="post-body">${escapeHtml(pc)}</div></noscript>
+      <article id="postBody" class="post-body">${skeleton}</article>
+      ${th}
+      ${shareHtml}
+      ${nh}
+      ${cs}
+      <textarea id="raw-md" style="display:none">${escapeHtml(pc)}</textarea>
+    </main>
+    <aside class="sidebar toc-wrap">
+      <div class="side-card toc">
+        <div class="toc-title">目录</div>
+        <ul class="toc-list" id="tocList"></ul>
+      </div>
+    </aside>
+  </div>
+  ${renderFooter()}
+  <button type="button" class="back-top" id="backTop" aria-label="返回顶部">↑</button>
+  <button type="button" class="read-toggle" id="readToggle" aria-label="阅读模式" aria-pressed="false">📖 阅读模式</button>
+  <script nonce="${nonce}">${detailScript}</script>
+</body>
+</html>
+`;
+
+  return new Response(html, { headers: htmlCacheHeaders({ "Content-Type": "text/html; charset=utf-8" }) });
+}
+
+function renderLoginView(nonce) {
+  const loginScript = `
+document.getElementById("lf").addEventListener("submit",async function(e){
+  e.preventDefault();
+  var btn=this.querySelector("button");
+  var pw=document.getElementById("pw");
+  btn.disabled=true;
+  btn.textContent="验证中...";
+  try{
+    var r=await fetch("/admin/login",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({password:document.getElementById("pw").value})
+    });
+    var d=await r.json();
+    if(r.status===200&&d.success){
+      window.location.href="/admin";
+    } else {
+      var el=document.getElementById("em");
+      el.textContent=d.error||"失败";
+      el.style.display="block";
+      pw.setAttribute("aria-invalid","true");
+      pw.focus();
+      pw.select();
+      btn.disabled=false;
+      btn.textContent="确认登录";
+    }
+  }catch(err){
+    var el2=document.getElementById("em");
+    el2.textContent="网络错误";
+    el2.style.display="block";
+    pw.setAttribute("aria-invalid","true");
+    pw.focus();
+    btn.disabled=false;
+    btn.textContent="确认登录";
+  }
+});
+document.getElementById("pw").addEventListener("input",function(){
+  this.removeAttribute("aria-invalid");
+  document.getElementById("em").style.display="none";
+--- remote admin excerpt ---
+        div.dataset.slug=sv;
+        var h3=document.createElement("span");h3.className="adm-item-title";h3.textContent=ti;
+        var mdiv=document.createElement("span");mdiv.className="adm-item-meta";
+        var sp=document.createElement("span");sp.className="adm-item-date";sp.textContent="📅 "+(payload.date||"");
+        mdiv.appendChild(sp);
+        div.appendChild(h3);div.appendChild(mdiv);
+        document.getElementById("sideList").prepend(div);
+      }else{
+        var m=posts.find(function(p){return p.slug===cur;});
+        if(m){m.title=ti;m.date=payload.date;m.category=payload.category;m.tags=payload.tags;m.summary=payload.summary;m.cover=payload.cover;}
+        document.querySelectorAll(".adm-item").forEach(function(el){
+          if(el.dataset.slug===cur){
+            el.querySelector(".adm-item-title").textContent=ti;
+            var dEl=el.querySelector(".adm-item-date");
+            if(dEl) dEl.textContent="📅 "+(payload.date||"");
+          }
+        });
+      }
+      setTimeout(function(){sb.textContent="💾 保存 (Ctrl+S)";sb.disabled=false;},1200);
+    } else {
+      sb.textContent="💾 保存 (Ctrl+S)";
+      sb.disabled=false;
+      toast(d.error||"保存失败","err");
+    }
+  }catch(e){
+    sb.textContent="💾 保存 (Ctrl+S)";
+    sb.disabled=false;
+    toast("网络错误","err");
+  }
+}
+document.getElementById("btnNew").addEventListener("click",newPost);
+document.getElementById("sideList").addEventListener("click",function(e){
+  var it=e.target.closest(".adm-item");
+  if(it&&it.dataset.slug) editPost(it.dataset.slug);
+});
+document.getElementById("saveBtn").addEventListener("click",doSave);
+document.getElementById("delBtn").addEventListener("click",async function(){
+  if(!cur||!confirm("确定删除？不可撤销。")) return;
+  try{
+    var res=await fetch("/admin/delete-post",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({slug:cur})
+    });
+    if(res.status===401){window.location.href="/admin/login";return;}
+    var d=await res.json();
+    if(d.success){
+      toast("已删除","ok");
+      setTimeout(function(){window.location.reload();},600);
+    } else {
+      toast(d.error||"删除失败","err");
+    }
+  }catch(e){
+    toast("网络错误","err");
+  }
+});
+document.getElementById("btnCC").addEventListener("click",async function(){
+  if(!confirm("清空 CDN 缓存？")) return;
+  try{
+    var r=await fetch("/admin/clean-cache",{method:"POST"});
+    if(r.status===401){window.location.href="/admin/login";return;}
+    var d=await r.json();
+    toast(d.message||d.error||"完成",d.success?"ok":"err");
+  }catch(e){
+    toast("网络错误","err");
+  }
+});
+document.getElementById("btnRI").addEventListener("click",async function(){
+  if(!confirm("重建索引？")) return;
+  try{
+    var r=await fetch("/admin/rebuild-index",{method:"POST"});
+    if(r.status===401){window.location.href="/admin/login";return;}
+    var d=await r.json();
+    if(d.success){
+      toast("索引重建完成","ok");
+      setTimeout(function(){window.location.reload();},600);
+    } else {
+      toast(d.error||"失败","err");
+    }
+  }catch(e){
+    toast("网络错误","err");
+  }
+});
+document.getElementById("logoutBtn").addEventListener("click",async function(){
+  try{
+    await fetch("/admin/logout",{method:"POST"});
+  }catch(e){}
+  window.location.href="/admin/login";
+});
+${toastJS()}
+${darkModeScript()}
+loadDraft();
+up();
+`;
+
+  const html = `
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  ${documentMetaTags()}
+  <title>控制台 - ${escapeHtml(CONFIG.siteName)}</title>
+  ${preconnectTags()}
+  <script nonce="${nonce}">${themeInitScript()}</script>
+  <script nonce="${nonce}">${markdownLoaderJS()}</script>
+  <style>${adminCSS()}</style>
+</head>
+<body class="mode-split">
+  <aside class="adm-side">
+    <div class="adm-side-hd">
+      <h1>⚡ 控制台</h1>
+      <div class="adm-acts">
+        <a class="theme-btn" href="/" target="_blank" rel="noopener">首页</a>
+        <button class="theme-btn" id="themeToggle" aria-label="主题">🌙</button>
+        <button id="logoutBtn">登出</button>
+      </div>
+    </div>
+    <div class="adm-side-btns">
+      <button class="btn btn-p" id="btnNew">📝 写新文章</button>
+      <div class="btn-row">
+        <button class="btn btn-g" id="btnCC">🧹 CDN</button>
+        <button class="btn btn-g" id="btnRI">🔄 索引</button>
+      </div>
+    </div>
+    <input type="text" id="postFilter" class="adm-filter" placeholder="🔍 过滤文章...">
+    <div style="padding:8px 18px 0;font-size:.7rem;color:var(--text-muted)">共 ${posts.length} 篇</div>
+    <div class="adm-list" id="sideList">${si}</div>
+  </aside>
+
+  <main class="adm-main">
+    <div class="adm-toolbar" id="tb">
+      <button data-a="bold" title="Ctrl+B">B</button>
+      <button data-a="italic" title="Ctrl+I"><i>I</i></button>
+      <button data-a="strike" title="删除线"><s>S</s></button>
+      <span class="adm-sep"></span>
+      <button data-a="h2">H2</button>
+      <button data-a="h3">H3</button>
+      <span class="adm-sep"></span>
+      <button data-a="link" title="Ctrl+K">🔗</button>
+      <button data-a="img">🖼️</button>
+      <button data-a="code" title="Ctrl+Shift+K">⌨️</button>
+      <button data-a="inline">&#96;</button>
+      <button data-a="quote">❝</button>
+      <button data-a="ul">•</button>
+      <button data-a="ol">1.</button>
+      <button data-a="task">☑</button>
+      <button data-a="hr">—</button>
+      <button data-a="table">▦</button>
+      <span class="adm-sep"></span>
+      <button id="btnUp" title="上传图片">📤</button>
+      <input type="file" id="fileIn" accept="image/*" style="display:none">
+      <span class="adm-sep"></span>
+      <button class="adm-vm" data-m="mode-edit" title="纯编辑">✏️</button>
+      <button class="adm-vm on" data-m="mode-split" title="分栏">📖</button>
+      <button class="adm-vm" data-m="mode-preview" title="纯预览">👁️</button>
+    </div>
+
+    <div class="adm-meta">
+      <div><label>标题 *</label><input id="f-title"></div>
+      <div><label>别名（URL） *</label><input id="f-slug" placeholder="支持中文、字母、数字、横线"></div>
