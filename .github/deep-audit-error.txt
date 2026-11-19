@@ -1,45 +1,62 @@
 error: patch failed: 源码.js:495
 error: 源码.js: patch does not apply
-restore_status=0
-apply_status=1
---- patch header ---
-diff --git a/源码.js b/源码.js
-index fe08126..bd1730f 100644
---- a/源码.js
-+++ b/源码.js
-@@ -51,7 +51,7 @@ const CONFIG = {
- 
-   theme: {
-     bgPage: "#fafafa", bgCard: "#ffffff", bgElevated: "#f4f4f5", subtleBg: "#fafafa",
--    textPrimary: "#09090b", textSecondary: "#52525b", textMuted: "#a1a1aa",
-+    textPrimary: "#09090b", textSecondary: "#52525b", textMuted: "#686873",
-     border: "#e4e4e7", borderHover: "rgba(8,145,178,0.45)",
-     shadow: "0 12px 32px rgba(9,9,11,0.06)", radius: "14px",
-     contentWidth: "780px", sidebarWidth: "290px",
-@@ -67,7 +67,7 @@ const CONFIG = {
-   darkTheme: {
-     bgPage: "#08080a", bgCard: "rgba(255,255,255,0.03)", bgElevated: "rgba(255,255,255,0.05)",
-     subtleBg: "rgba(255,255,255,0.02)", textPrimary: "#e5e7eb", textSecondary: "#9ca3af",
--    textMuted: "#6b7280", border: "rgba(255,255,255,0.08)", borderHover: "rgba(103,232,249,0.35)",
-+    textMuted: "#8b93a1", border: "rgba(255,255,255,0.08)", borderHover: "rgba(103,232,249,0.35)",
-     shadow: "0 20px 60px rgba(0,0,0,0.45)", radius: "14px",
-     contentWidth: "780px", sidebarWidth: "290px",
-     accent: "#22d3ee", accentSoft: "#a5f3fc",
-@@ -166,6 +166,9 @@ function toastJS() {
- function toast(msg,type){
-   var el=document.createElement("div");
-   el.className="toast "+(type||"ok");
-+  el.setAttribute("role",type==="err"?"alert":"status");
-+  el.setAttribute("aria-live",type==="err"?"assertive":"polite");
-+  el.setAttribute("aria-atomic","true");
-   el.textContent=msg;
-   document.body.appendChild(el);
-   requestAnimationFrame(function(){el.classList.add("show");});
-@@ -247,19 +250,25 @@ function enhanceCodeBlocks(root){
-     b.className="copy-code-btn";
-     b.type="button";
-     b.textContent="Copy";
-+    var copyLabel=lang ? "Copy "+lang+" code" : "Copy code";
-+    b.setAttribute("aria-label",copyLabel);
-+    function resetCopyLabel(){b.textContent="Copy";b.setAttribute("aria-label",copyLabel);}
-     b.addEventListener("click",function(){
+(Stripping trailing CRs from patch; use --binary to disable.)
+patching file 源码.js
+Hunk #1 FAILED at 51 (different line endings).
+Hunk #2 FAILED at 67 (different line endings).
+Hunk #3 succeeded at 166 with fuzz 3.
+Hunk #4 FAILED at 250 (different line endings).
+Hunk #5 FAILED at 293 (different line endings).
+Hunk #6 FAILED at 310 (different line endings).
+Hunk #7 FAILED at 322 (different line endings).
+Hunk #8 FAILED at 343 (different line endings).
+Hunk #9 FAILED at 354 (different line endings).
+Hunk #10 FAILED at 382 (different line endings).
+Hunk #11 FAILED at 411 (different line endings).
+Hunk #12 FAILED at 426 (different line endings).
+Hunk #13 succeeded at 448 with fuzz 3.
+Hunk #14 FAILED at 457 (different line endings).
+Hunk #15 FAILED at 500 (different line endings).
+Hunk #16 FAILED at 541 (different line endings).
+Hunk #17 succeeded at 590 with fuzz 3.
+Hunk #18 FAILED at 641 (different line endings).
+Hunk #19 FAILED at 712 (different line endings).
+Hunk #20 FAILED at 720 (different line endings).
+Hunk #21 FAILED at 740 (different line endings).
+Hunk #22 FAILED at 808 (different line endings).
+Hunk #23 FAILED at 1319 (different line endings).
+Hunk #24 FAILED at 1368 (different line endings).
+Hunk #25 FAILED at 1827 (different line endings).
+Hunk #26 FAILED at 1844 (different line endings).
+Hunk #27 FAILED at 1879 (different line endings).
+Hunk #28 FAILED at 1909 (different line endings).
+Hunk #29 FAILED at 1987 (different line endings).
+Hunk #30 FAILED at 2004 (different line endings).
+Hunk #31 FAILED at 2022 (different line endings).
+Hunk #32 FAILED at 2037 (different line endings).
+Hunk #33 FAILED at 2126 (different line endings).
+Hunk #34 FAILED at 2176 (different line endings).
+Hunk #35 succeeded at 2190 with fuzz 3.
+Hunk #36 FAILED at 2210 (different line endings).
+Hunk #37 FAILED at 2276 (different line endings).
+Hunk #38 FAILED at 2299 (different line endings).
+Hunk #39 succeeded at 2333 with fuzz 3.
+Hunk #40 succeeded at 2354 with fuzz 3.
+Hunk #41 FAILED at 2376 (different line endings).
+Hunk #42 FAILED at 2407 (different line endings).
+Hunk #43 succeeded at 2422 with fuzz 3.
+Hunk #44 succeeded at 2438 with fuzz 3.
+Hunk #45 FAILED at 2448 (different line endings).
+Hunk #46 FAILED at 2459 (different line endings).
+Hunk #47 FAILED at 2489 (different line endings).
+Hunk #48 FAILED at 2511 (different line endings).
+Hunk #49 FAILED at 2631 (different line endings).
+Hunk #50 succeeded at 2674 with fuzz 3.
+Hunk #51 FAILED at 2877 (different line endings).
+Hunk #52 FAILED at 2954 (different line endings).
+Hunk #53 FAILED at 2968 (different line endings).
+Hunk #54 succeeded at 3057 with fuzz 3.
+Hunk #55 FAILED at 3065 (different line endings).
+Hunk #56 FAILED at 3138 (different line endings).
+Hunk #57 FAILED at 3148 (different line endings).
+47 out of 57 hunks FAILED -- saving rejects to file 源码.js.rej
