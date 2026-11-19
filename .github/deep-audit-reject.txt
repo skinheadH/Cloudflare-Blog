@@ -1,0 +1,195 @@
+diff a/源码.js b/源码.js	(rejected hunks)
+@@ -495,19 +521,19 @@ a{color:var(--accent-soft);text-decoration:none;transition:color .2s ease}
+ .adm-list::-webkit-scrollbar{width:5px}
+ .adm-list::-webkit-scrollbar-thumb{background:var(--border);border-radius:999px}
+ .adm-list::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}
+-.adm-item{position:relative;padding:14px 14px 14px 18px;border-radius:13px;cursor:pointer;margin-bottom:8px;border:1px solid transparent;transition:all .25s cubic-bezier(.4,0,.2,1);background:var(--subtle-bg);}
++.adm-item{position:relative;width:100%;padding:14px 14px 14px 18px;border-radius:13px;cursor:pointer;margin-bottom:8px;border:1px solid transparent;transition:all .25s cubic-bezier(.4,0,.2,1);background:var(--subtle-bg);color:inherit;font:inherit;text-align:left;}
+ .adm-item:hover{border-color:var(--border);transform:translateX(3px);background:var(--bg-card);}
+ .adm-item.on{background:var(--bg-elevated);border-color:var(--border-hover);box-shadow:var(--glow);}
+ .adm-item.on::before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:999px;background:var(--accent-gradient);box-shadow:0 0 14px rgba(34,211,238,0.65);}
+-.adm-item h3{font-size:.83rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-primary);}
++.adm-item-title{display:block;font-size:.83rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text-primary);}
+ .adm-item-meta{display:flex;align-items:center;gap:6px;margin-top:5px;flex-wrap:wrap}
+ .adm-item-date{font-size:.68rem;color:var(--text-muted)}
+ .adm-item-words{font-size:.68rem;color:var(--text-muted)}
+-.adm-chip{font-size:.62rem;font-weight:800;padding:2px 8px;border-radius:999px;color:var(--accent);background:rgba(8,145,178,0.08);border:1px solid var(--border-hover);white-space:nowrap}
++.adm-chip{font-size:.62rem;font-weight:800;padding:2px 8px;border-radius:999px;color:var(--accent-soft);background:var(--bg-card);border:1px solid var(--border-hover);white-space:nowrap}
+ .adm-main{flex:1;display:flex;flex-direction:column;height:calc(100vh - 32px);background:var(--bg-card);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow),0 1px 0 rgba(255,255,255,0.5) inset;overflow:hidden;-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);}
+ .adm-toolbar{padding:10px 16px;border-bottom:1px solid var(--border);display:flex;gap:6px;flex-wrap:nowrap;align-items:center;background:linear-gradient(180deg,var(--subtle-bg),transparent);overflow-x:auto;scrollbar-width:thin}
+ .adm-toolbar::-webkit-scrollbar{height:0}
+-.adm-toolbar button{padding:7px 11px;border:1px solid var(--border);border-radius:9px;background:var(--bg-elevated);color:var(--text-secondary);font-size:.78rem;font-weight:800;cursor:pointer;transition:all .2s ease;min-width:32px;text-align:center;}
++.adm-toolbar button{min-width:32px;min-height:32px;padding:7px 11px;border:1px solid var(--border);border-radius:9px;background:var(--bg-elevated);color:var(--text-secondary);font-size:.78rem;font-weight:800;cursor:pointer;transition:all .2s ease;text-align:center;}
+ .adm-toolbar button:hover{border-color:var(--border-hover);color:var(--accent);box-shadow:var(--glow);background:var(--bg-card);transform:translateY(-1px);}
+ .adm-toolbar button:active{transform:translateY(0);}
+ .adm-toolbar .adm-sep{width:1px;height:20px;background:var(--border);margin:0 4px;flex-shrink:0}
+@@ -536,10 +562,11 @@ a{color:var(--accent-soft);text-decoration:none;transition:color .2s ease}
+ .adm-kbd{flex:1;text-align:center;font-size:.66rem;color:var(--text-muted);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ @media(max-width:860px){.adm-kbd{display:none}}
+ .adm-bar{padding:14px 18px;border-top:1px solid var(--border);background:linear-gradient(180deg,transparent,var(--subtle-bg));display:flex;justify-content:space-between;align-items:center;gap:10px;}
+-.modal{position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:9999;display:none;align-items:center;justify-content:center;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);}
+-.modal.show{display:flex;animation:modalFadeIn .25s ease;}
++.modal{width:100%;max-width:none;height:100%;max-height:none;margin:0;padding:0;border:0;background:transparent;color:inherit;overflow:hidden;}
++.modal[open]{display:flex;align-items:center;justify-content:center;overscroll-behavior:contain;animation:modalFadeIn .25s ease;}
++.modal::backdrop{overflow:hidden;overscroll-behavior:contain;background:rgba(0,0,0,0.55);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);}
+ @keyframes modalFadeIn{from{opacity:0}to{opacity:1}}
+-.modal-box{background:var(--bg-card);border:1px solid var(--border);border-radius:20px;padding:26px;width:90%;max-width:620px;max-height:80vh;display:flex;flex-direction:column;box-shadow:var(--shadow),0 1px 0 rgba(255,255,255,0.5) inset;animation:modalSlideIn .35s cubic-bezier(.16,1,.3,1);}
++.modal-box{background:var(--bg-card);border:1px solid var(--border);border-radius:20px;padding:26px;width:90%;max-width:620px;max-height:80vh;display:flex;flex-direction:column;box-shadow:var(--shadow),0 1px 0 rgba(255,255,255,0.5) inset;animation:modalSlideIn .35s cubic-bezier(.16,1,.3,1);margin:auto;}
+ @keyframes modalSlideIn{from{opacity:0;transform:translateY(20px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+ .modal-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;border-bottom:1px solid var(--border);padding-bottom:14px}
+ .modal-hd h2{font-size:1.15rem;font-weight:800}
+@@ -2433,15 +2527,16 @@ document.getElementById("lf").addEventListener("submit",async function(e){
+ <head>
+   <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width,initial-scale=1.0">
++  ${documentMetaTags()}
+   <title>登录 - ${escapeHtml(CONFIG.siteName)}</title>
+-  ${preconnectTags()}
+   <script nonce="${nonce}">${themeInitScript()}</script>
+   <style>
+     ${cssVars()}
+     ${cssDarkVars()}
+     ${gridBackgroundCSS()}
++    ${accessibilityCSS()}
+     *{margin:0;padding:0;box-sizing:border-box}
+-    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;background:var(--bg-page);display:flex;align-items:center;justify-content:center;height:100vh;color:var(--text-primary);transition:background-color .35s ease,color .35s ease;}
++    body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;background:var(--bg-page);display:flex;align-items:center;justify-content:center;min-height:100dvh;padding:1rem;color:var(--text-primary);transition:background-color .35s ease,color .35s ease;}
+     .card{position:relative;background:var(--bg-card);padding:2.8rem 2.6rem;border-radius:24px;border:1px solid var(--border);box-shadow:0 1px 0 rgba(255,255,255,0.6) inset,var(--shadow),0 0 0 1px rgba(8,145,178,0.04);width:100%;max-width:400px;-webkit-backdrop-filter:blur(28px) saturate(180%);backdrop-filter:blur(28px) saturate(180%);animation:loginFadeIn .6s cubic-bezier(.16,1,.3,1) both;}
+     @keyframes loginFadeIn{from{opacity:0;transform:translateY(16px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+     .card::before{content:"";position:absolute;inset:0;border-radius:24px;padding:1px;background:linear-gradient(135deg,rgba(8,145,178,0.25),transparent 40%,transparent 60%,rgba(8,145,178,0.15));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;}
+@@ -2463,18 +2558,19 @@ document.getElementById("lf").addEventListener("submit",async function(e){
+   </style>
+ </head>
+ <body>
+-  <div class="card">
++  ${skipLink("auth-main")}
++  <main class="card" id="auth-main" tabindex="-1" aria-labelledby="login-title">
+     <div class="logo-wrap">⚡</div>
+-    <h1>${escapeHtml(CONFIG.siteName)}</h1>
++    <h1 id="login-title">${escapeHtml(CONFIG.siteName)}</h1>
+     <p class="subtitle">管理员登录</p>
+-    <form id="lf">
+-      <label>管理员密码</label>
+-      <div class="input-wrap"><input type="password" id="pw" placeholder="请输入管理员密码" required></div>
++    <form id="lf" action="/admin/login" method="post" aria-labelledby="login-title">
++      <label for="pw">管理员密码</label>
++      <div class="input-wrap"><input type="password" id="pw" name="password" placeholder="请输入管理员密码" autocomplete="current-password" aria-describedby="em" required></div>
+       <button type="submit">确认登录</button>
+     </form>
+-    <p id="em" class="error"></p>
++    <p id="em" class="error" role="alert" aria-live="assertive" aria-atomic="true"></p>
+     <div class="footer-hint">${escapeHtml(CONFIG.siteSubtitle)}</div>
+-  </div>
++  </main>
+   <script nonce="${nonce}">${loginScript}</script>
+ </body>
+ </html>
+@@ -3037,71 +3141,73 @@ up();
+   <style>${adminCSS()}</style>
+ </head>
+ <body class="mode-split">
++  ${skipLink("admin-main")}
+   <aside class="adm-side">
+     <div class="adm-side-hd">
+       <h1>⚡ 控制台</h1>
+       <div class="adm-acts">
+         <a class="theme-btn" href="/" target="_blank" rel="noopener">首页</a>
+-        <button class="theme-btn" id="themeToggle" aria-label="主题">🌙</button>
+-        <button id="logoutBtn">登出</button>
++        <button type="button" class="theme-btn" id="themeToggle" aria-label="切换到深色模式">🌙</button>
++        <button type="button" id="logoutBtn">登出</button>
+       </div>
+     </div>
+     <div class="adm-side-btns">
+-      <button class="btn btn-p" id="btnNew">📝 写新文章</button>
++      <button type="button" class="btn btn-p" id="btnNew">📝 写新文章</button>
+       <div class="btn-row">
+-        <button class="btn btn-g" id="btnCC">🧹 CDN</button>
+-        <button class="btn btn-g" id="btnRI">🔄 索引</button>
++        <button type="button" class="btn btn-g" id="btnCC">🧹 CDN</button>
++        <button type="button" class="btn btn-g" id="btnRI">🔄 索引</button>
+       </div>
+     </div>
+     <div class="adm-filter-wrap">
+-      <input type="text" id="postFilter" class="adm-filter" placeholder="过滤文章...">
++      <label class="visually-hidden" for="postFilter">过滤文章</label>
++      <input type="search" id="postFilter" class="adm-filter" placeholder="过滤文章..." autocomplete="off">
+     </div>
+     <div style="padding:8px 18px 0;font-size:.7rem;color:var(--text-muted)">共 ${posts.length} 篇</div>
+     <div class="adm-list" id="sideList">${si}</div>
+   </aside>
+ 
+-  <main class="adm-main">
++  <main class="adm-main" id="admin-main" tabindex="-1">
+     <div class="adm-toolbar" id="tb">
+-      <button data-a="bold" title="Ctrl+B">B</button>
+-      <button data-a="italic" title="Ctrl+I"><i>I</i></button>
+-      <button data-a="strike" title="删除线"><s>S</s></button>
++      <button type="button" data-a="bold" title="粗体 (Ctrl+B)" aria-label="粗体">B</button>
++      <button type="button" data-a="italic" title="斜体 (Ctrl+I)" aria-label="斜体"><i>I</i></button>
++      <button type="button" data-a="strike" title="删除线" aria-label="删除线"><s>S</s></button>
+       <span class="adm-sep"></span>
+-      <button data-a="h2">H2</button>
+-      <button data-a="h3">H3</button>
++      <button type="button" data-a="h2" aria-label="二级标题">H2</button>
++      <button type="button" data-a="h3" aria-label="三级标题">H3</button>
+       <span class="adm-sep"></span>
+-      <button data-a="link" title="Ctrl+K">🔗</button>
+-      <button data-a="img">🖼️</button>
+-      <button data-a="code" title="Ctrl+Shift+K">⌨️</button>
+-      <button data-a="inline">&#96;</button>
+-      <button data-a="quote">❝</button>
+-      <button data-a="ul">•</button>
+-      <button data-a="ol">1.</button>
+-      <button data-a="task">☑</button>
+-      <button data-a="hr">—</button>
+-      <button data-a="table">▦</button>
++      <button type="button" data-a="link" title="链接 (Ctrl+K)" aria-label="插入链接">🔗</button>
++      <button type="button" data-a="img" aria-label="插入图片">🖼️</button>
++      <button type="button" data-a="code" title="代码块 (Ctrl+Shift+K)" aria-label="插入代码块">⌨️</button>
++      <button type="button" data-a="inline" aria-label="插入行内代码">&#96;</button>
++      <button type="button" data-a="quote" aria-label="插入引用">❝</button>
++      <button type="button" data-a="ul" aria-label="插入无序列表">•</button>
++      <button type="button" data-a="ol" aria-label="插入有序列表">1.</button>
++      <button type="button" data-a="task" aria-label="插入任务列表">☑</button>
++      <button type="button" data-a="hr" aria-label="插入分隔线">—</button>
++      <button type="button" data-a="table" aria-label="插入表格">▦</button>
+       <span class="adm-sep"></span>
+-      <button id="btnUp" title="上传图片">📤</button>
++      <button type="button" id="btnUp" title="上传图片" aria-label="上传图片">📤</button>
+       <input type="file" id="fileIn" accept="image/*" style="display:none">
+       <span class="adm-sep"></span>
+-      <button class="adm-vm" data-m="mode-edit" title="纯编辑">✏️</button>
+-      <button class="adm-vm on" data-m="mode-split" title="分栏">📖</button>
+-      <button class="adm-vm" data-m="mode-preview" title="纯预览">👁️</button>
++      <button type="button" class="adm-vm" data-m="mode-edit" title="纯编辑" aria-label="纯编辑模式" aria-pressed="false">✏️</button>
++      <button type="button" class="adm-vm on" data-m="mode-split" title="分栏" aria-label="分栏模式" aria-pressed="true">📖</button>
++      <button type="button" class="adm-vm" data-m="mode-preview" title="纯预览" aria-label="纯预览模式" aria-pressed="false">👁️</button>
+     </div>
+ 
+     <div class="adm-meta">
+-      <div><label>标题 *</label><input id="f-title"></div>
+-      <div><label>别名（URL） *</label><input id="f-slug" placeholder="支持中文、字母、数字、横线"></div>
+-      <div><label>分类</label><input id="f-cat"></div>
+-      <div><label>日期</label><input type="date" id="f-date"></div>
++      <div><label for="f-title">标题 *</label><input id="f-title" name="title" autocomplete="off" required></div>
++      <div><label for="f-slug">别名（URL） *</label><input id="f-slug" name="slug" placeholder="支持中文、字母、数字、横线" autocomplete="off" spellcheck="false" required></div>
++      <div><label for="f-cat">分类</label><input id="f-cat" name="category" autocomplete="off"></div>
++      <div><label for="f-date">日期</label><input type="date" id="f-date" name="date"></div>
+     </div>
+ 
+-    <div class="adm-field"><label>标签（逗号分隔）</label><input id="f-tags"></div>
+-    <div class="adm-field"><label>摘要</label><textarea id="f-summary" rows="2"></textarea></div>
++    <div class="adm-field"><label for="f-tags">标签（逗号分隔）</label><input id="f-tags" name="tags" autocomplete="off"></div>
++    <div class="adm-field"><label for="f-summary">摘要</label><textarea id="f-summary" name="summary" rows="2"></textarea></div>
+     <div class="adm-field">
+-      <label>封面图</label>
++      <label for="f-cover">封面图</label>
+       <div class="adm-row">
+-        <input id="f-cover" placeholder="/media/xxx.webp">
+-        <button class="btn btn-g" id="btnCov" type="button">📷</button>
++        <input id="f-cover" name="cover" placeholder="/media/xxx.webp" autocomplete="off">
++        <button class="btn btn-g" id="btnCov" type="button" aria-label="上传封面图">📷</button>
+         <input type="file" id="covIn" accept="image/*" style="display:none">
+       </div>
+       <img id="covPv" class="adm-cover" alt="">
