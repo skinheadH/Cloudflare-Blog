@@ -1,0 +1,45 @@
+error: patch failed: 源码.js:495
+error: 源码.js: patch does not apply
+restore_status=0
+apply_status=1
+--- patch header ---
+diff --git a/源码.js b/源码.js
+index fe08126..bd1730f 100644
+--- a/源码.js
++++ b/源码.js
+@@ -51,7 +51,7 @@ const CONFIG = {
+ 
+   theme: {
+     bgPage: "#fafafa", bgCard: "#ffffff", bgElevated: "#f4f4f5", subtleBg: "#fafafa",
+-    textPrimary: "#09090b", textSecondary: "#52525b", textMuted: "#a1a1aa",
++    textPrimary: "#09090b", textSecondary: "#52525b", textMuted: "#686873",
+     border: "#e4e4e7", borderHover: "rgba(8,145,178,0.45)",
+     shadow: "0 12px 32px rgba(9,9,11,0.06)", radius: "14px",
+     contentWidth: "780px", sidebarWidth: "290px",
+@@ -67,7 +67,7 @@ const CONFIG = {
+   darkTheme: {
+     bgPage: "#08080a", bgCard: "rgba(255,255,255,0.03)", bgElevated: "rgba(255,255,255,0.05)",
+     subtleBg: "rgba(255,255,255,0.02)", textPrimary: "#e5e7eb", textSecondary: "#9ca3af",
+-    textMuted: "#6b7280", border: "rgba(255,255,255,0.08)", borderHover: "rgba(103,232,249,0.35)",
++    textMuted: "#8b93a1", border: "rgba(255,255,255,0.08)", borderHover: "rgba(103,232,249,0.35)",
+     shadow: "0 20px 60px rgba(0,0,0,0.45)", radius: "14px",
+     contentWidth: "780px", sidebarWidth: "290px",
+     accent: "#22d3ee", accentSoft: "#a5f3fc",
+@@ -166,6 +166,9 @@ function toastJS() {
+ function toast(msg,type){
+   var el=document.createElement("div");
+   el.className="toast "+(type||"ok");
++  el.setAttribute("role",type==="err"?"alert":"status");
++  el.setAttribute("aria-live",type==="err"?"assertive":"polite");
++  el.setAttribute("aria-atomic","true");
+   el.textContent=msg;
+   document.body.appendChild(el);
+   requestAnimationFrame(function(){el.classList.add("show");});
+@@ -247,19 +250,25 @@ function enhanceCodeBlocks(root){
+     b.className="copy-code-btn";
+     b.type="button";
+     b.textContent="Copy";
++    var copyLabel=lang ? "Copy "+lang+" code" : "Copy code";
++    b.setAttribute("aria-label",copyLabel);
++    function resetCopyLabel(){b.textContent="Copy";b.setAttribute("aria-label",copyLabel);}
+     b.addEventListener("click",function(){
