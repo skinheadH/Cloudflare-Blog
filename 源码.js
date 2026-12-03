@@ -419,7 +419,7 @@ body,.nav,.side-card,.post-card,.post-nav-item,.comment-form,.comment-item,.foot
   .nav-links a{padding:5px 6px;font-size:.78rem}
   .nav-toggle{width:32px;height:32px;font-size:.85rem}
 }
-body.reading-mode .sidebar,body.reading-mode .toc-wrap,body.reading-mode .back-top,body.reading-mode .reading-progress,body.reading-mode .hero{display:none!important}
+body.reading-mode .sidebar,body.reading-mode .toc-wrap,body.reading-mode .mobile-toc,body.reading-mode .back-top,body.reading-mode .reading-progress,body.reading-mode .hero{display:none!important}
 body.reading-mode::before{display:none}
 body.reading-mode .layout{justify-content:center}
 body.reading-mode .content{max-width:820px;margin:0 auto}
@@ -1003,9 +1003,8 @@ const SCHEMA_VERSION = "1.0.0";
 let _schemaChecked = false;
 async function ensureSchema(env) {
   if (_schemaChecked) return;
-  _schemaChecked = true;
   try {
-    const v = await safeKVGet(env.BLOG_KV, "schema_version");
+    const v = await env.BLOG_KV.get("schema_version");
     if (v !== SCHEMA_VERSION) await env.BLOG_KV.put("schema_version", SCHEMA_VERSION);
     _schemaChecked = true;
   } catch (e) { console.error("schema_check_error:", e.message); }
@@ -1285,13 +1284,17 @@ async function finishSearchChunk(env, idx, list, backfill, hadError, end) {
   list = list.filter(e => validSlugs.has(e.slug));
   list.sort((a, b) => String(a.slug).localeCompare(String(b.slug)));
   if (!hadError) {
-    try { await saveSearchList(env, list); }
-    catch (e) { console.error("search_index_put_error:", e.message); }
+    try {
+      await saveSearchList(env, list);
+      try {
+        if (end < idx.length) await env.BLOG_KV.put(SEARCH_BUILD_KEY, String(end), { expirationTtl: 86400 });
+        else await env.BLOG_KV.delete(SEARCH_BUILD_KEY);
+      } catch (e) { console.error("search_build_state_error:", e.message); }
+    } catch (e) {
+      hadError = true;
+      console.error("search_index_put_error:", e.message);
+    }
   }
-  try {
-    if (end < idx.length) await env.BLOG_KV.put(SEARCH_BUILD_KEY, String(end), { expirationTtl: 86400 });
-    else await env.BLOG_KV.delete(SEARCH_BUILD_KEY);
-  } catch (e) { console.error("search_build_state_error:", e.message); }
 
   if (backfill.size) {
     try {
@@ -1333,7 +1336,7 @@ async function buildSearchChunk(env, start) {
       if (!p.words) backfill.set(p.slug, getWordCount(md));
     }
   } else {
-    const fallbackEnd = Math.min(slice.length, 40);
+    const fallbackEnd = Math.min(slice.length, 25);
     for (let i = 0; i < fallbackEnd; i++) {
       const p = slice[i];
       try {
@@ -1397,7 +1400,7 @@ async function handleRequest(request, env, ctx) {
     if (method !== "GET" && method !== "HEAD") {
       return addSecurityHeaders(new Response("Method Not Allowed", { status: 405, headers: noStoreHeaders({ Allow: "GET, HEAD" }) }), nonce);
     }
-    return await handleMediaProxy(request, env);
+    return addSecurityHeaders(await handleMediaProxy(request, env), nonce);
   }
   if (url.pathname === "/robots.txt") {
     const body = "User-agent: *\nAllow: /\n\nSitemap: " + url.origin + "/sitemap.xml\n";
@@ -1750,8 +1753,8 @@ async function handlePostComment(req, env) {
     if (bl.some(kw => kw && merged.includes(String(kw).toLowerCase()))) {
       return jsonResponse({ error: "评论包含受限词汇" }, 400, noStoreHeaders());
     }
-    const sn = truncateToBytes(name.trim().slice(0, CONFIG.comments.maxNameLength), CONFIG.comments.maxNameLength * 3);
-    const sc = truncateToBytes(content.trim().slice(0, CONFIG.comments.maxContentLength), CONFIG.comments.maxContentLength * 3);
+    const sn = truncateToBytes(Array.from(name.trim()).slice(0, CONFIG.comments.maxNameLength).join(""), CONFIG.comments.maxNameLength * 3);
+    const sc = truncateToBytes(Array.from(content.trim()).slice(0, CONFIG.comments.maxContentLength).join(""), CONFIG.comments.maxContentLength * 3);
     const raw = await safeKVGet(env.BLOG_KV, "comments:" + slug);
     let cs = [];
     if (raw !== null) {
@@ -2070,8 +2073,8 @@ async function handleRebuildIndex(req, env, url) {
       await env.BLOG_KV.put("lock:rebuild_index", String(Date.now()), { expirationTtl: 60 });
       try { await env.BLOG_KV.delete(SEARCH_INDEX_KEY); } catch (e) {}
       try { await env.BLOG_KV.delete(SEARCH_BUILD_KEY); } catch (e) {}
+      await rebuildPostIndex(env);
     }
-    await rebuildPostIndex(env);
     const progress = await buildSearchChunk(env, start);
     await auditLog(env, "rebuild_index", "start=" + start + " next=" + progress.next + "/" + progress.total);
     return adminJsonResponse({ success: true, progress });
@@ -2255,6 +2258,7 @@ var si=document.getElementById("searchInput"),
     pgNav=document.querySelector(".pagination"),
     secTitle=document.getElementById("sectionTitle");
 var originalHtml = pl.innerHTML;
+var originalTitle = secTitle ? secTitle.textContent : "最新文章";
 ${escapeClientJS()}
 function hl(s,kw){
   if(typeof s!=="string")return"";
@@ -2287,7 +2291,7 @@ function rc(l,kw){
     pl.innerHTML = originalHtml;
     sinfo.textContent = "";
     if(pgNav) pgNav.style.display = "";
-    setSectionTitle("最新文章");
+    setSectionTitle(originalTitle);
     return;
   }
   if(pgNav) pgNav.style.display = "none";
@@ -2365,8 +2369,8 @@ document.addEventListener("keydown",function(e){
   var inField=e.target&&(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA"||e.target.isContentEditable);
   if(e.key==="/"&&!inField){e.preventDefault();si.focus();return;}
   if(e.key==="Escape"){
-    if(inField&&e.target===si){si.value="";stopRemoteSearch();rc([],"");si.blur();}
-    else if(!inField){si.value="";stopRemoteSearch();rc([],"");}
+    if(inField&&e.target===si){si.value="";syncSearchClear();stopRemoteSearch();rc([],"");si.blur();}
+    else if(!inField){si.value="";syncSearchClear();stopRemoteSearch();rc([],"");}
   }
 });
 ${instantPageJS()}
@@ -2431,15 +2435,16 @@ ${darkModeScript()}
 }
 
 async function handlePostDetail(slug, env, ctx, nonce, url) {
-  let pc = null, mdMeta = null;
+  let pc = null, mdMeta = null, kvReadOk = false;
   try {
     if (env.BLOG_KV && typeof env.BLOG_KV.getWithMetadata === "function") {
       const r = await env.BLOG_KV.getWithMetadata("post:" + slug);
       pc = r.value;
       mdMeta = r.metadata;
+      kvReadOk = true;
     }
   } catch (e) { console.error("post_meta_read_error:", e.message); }
-  if (pc === null) pc = await safeKVGet(env.BLOG_KV, "post:" + slug);
+  if (!kvReadOk) pc = await safeKVGet(env.BLOG_KV, "post:" + slug);
   if (!pc) return new Response("Not Found", { status: 404, headers: noStoreHeaders({ "Content-Type": "text/plain; charset=utf-8" }) });
 
   const posts = (await getPostIndex(env)) || [];
@@ -2564,16 +2569,16 @@ async function handlePostDetail(slug, env, ctx, nonce, url) {
     var hs=window.__tocHeadings,groups=window.__tocLinkGroups;
     if(hs && groups && hs.length){
       var cur=-1;
-      hs.forEach(function(h,i){if(h.getBoundingClientRect().top<=105)cur=i;});
+      hs.forEach(function(h,i){if(h.getBoundingClientRect().top<=112)cur=i;});
       if(dh>0 && st>=dh-2) cur=hs.length-1;
       groups.forEach(function(links){
         for(var i=0;i<links.length;i++) links[i].classList.toggle("active",i===cur);
       });
       if(tocBox && cur>=0){
+        var boxRect=tocBox.getBoundingClientRect();
         var desktopLinks=groups[0]||[];
         var activeEl=desktopLinks[cur];
-        if(activeEl){
-          var boxRect=tocBox.getBoundingClientRect();
+        if(boxRect.height>0 && activeEl){
           var elRect=activeEl.getBoundingClientRect();
           if(elRect.top<boxRect.top+12){
             tocBox.scrollTop-=(boxRect.top+12-elRect.top);
@@ -2744,7 +2749,7 @@ async function handlePostDetail(slug, env, ctx, nonce, url) {
   }
   function renderItem(c,byParent,depth){
     var indent=depth>0?' style="margin-left:'+(depth*18)+'px"':'';
-    var initial=String(c.name||"?").trim().charAt(0).toUpperCase()||"?";
+    var initial=(Array.from(String(c.name||"?").trim())[0]||"?").toUpperCase();
     var h='<div class="comment-item"'+indent+'><div class="comment-avatar">'+esc(initial)+'</div><div class="comment-body"><div class="comment-header"><span class="comment-author">'+esc(c.name)+'</span><span class="comment-date">'+esc(relTime(c.date))+'</span></div><div class="comment-content">'+esc(c.content)+'</div>';
     if(depth<2){
       h+='<div style="margin-top:6px"><button type="button" class="cmt-reply" data-id="'+esc(c.id)+'" data-name="'+esc(c.name)+'">↩ 回复</button></div>';
@@ -3189,6 +3194,7 @@ function loadDraft(){
     if(!cur && (o.md || o.t || o.s || o.cv)){
       document.getElementById("f-title").value=o.t||"";
       document.getElementById("f-slug").value=o.s||"";
+      if(o.s) slugManual=true;
       document.getElementById("f-cat").value=o.c||"";
       document.getElementById("f-date").value=o.d||localDateStr();
       document.getElementById("f-tags").value=o.tg||"";
@@ -3364,8 +3370,8 @@ function updateSideCount(){
 }
 function slugifyTitle(t){
   return String(t||"").trim().toLowerCase()
-    .replace(/[\s_]+/g,"-")
-    .replace(/[^\p{L}\p{N}-]/gu,"")
+    .replace(/[\\s_]+/g,"-")
+    .replace(/[^\\p{L}\\p{N}-]/gu,"")
     .replace(/-+/g,"-")
     .replace(/^-|-$/g,"")
     .slice(0,80);
@@ -3648,7 +3654,11 @@ document.getElementById("btnCC").addEventListener("click",async function(){
   }
 });
 document.getElementById("btnRI").addEventListener("click",async function(){
-  if(!confirm("重建索引？文章较多时会自动分批进行。")) return;
+  if(dirty){
+    if(!confirm("当前有未保存的修改，重建索引后将刷新页面，确定继续吗？")) return;
+  } else if(!confirm("重建索引？文章较多时会自动分批进行。")){
+    return;
+  }
   var btn=this,start=0,total=0,guard=0;
   var st=document.getElementById("saveState");
   btn.disabled=true;
@@ -3661,9 +3671,19 @@ document.getElementById("btnRI").addEventListener("click",async function(){
       });
       if(r.status===401){window.location.href="/admin/login";return;}
       var d=await r.json();
-      if(!d.success){toast(d.error||"失败","err");return;}
+      if(!d.success){
+        setDirty(dirty);
+        toast(d.error||"失败","err");
+        return;
+      }
       var p=d.progress||{};
-      start=p.next||0; total=p.total||0;
+      total=p.total||0;
+      if(p.hadError || (!p.done && (typeof p.next!=="number" || p.next<=start))){
+        setDirty(dirty);
+        toast("部分索引重建失败，请稍后重试","err");
+        return;
+      }
+      start=p.next||0;
       if(st){ st.textContent="索引 "+Math.min(start,total)+"/"+total; st.className="adm-save-state is-dirty"; }
       guard++;
     }while(start<total&&guard<300);
@@ -3671,6 +3691,7 @@ document.getElementById("btnRI").addEventListener("click",async function(){
     toast("索引重建完成（"+total+" 篇）","ok");
     setTimeout(function(){window.location.reload();},800);
   }catch(e){
+    setDirty(dirty);
     toast("网络错误","err");
   }finally{
     btn.disabled=false;
